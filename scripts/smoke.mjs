@@ -1,5 +1,5 @@
 // Full desktop acceptance test in a disposable profile with the built VSIX installed.
-import { _electron as electron } from "playwright-core";
+import { _electron as electron, errors } from "playwright-core";
 import { resolveCliPathFromVSCodeExecutablePath } from "@vscode/test-electron";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
@@ -37,9 +37,19 @@ try {
   await page.route(/^https?:/, (route) => route.abort());
   const explorer = page.locator(".explorer-folders-view");
   await explorer.locator('[aria-label="src"]').click();
-  await explorer.locator('[aria-label="shop"]').click({ button: "right" });
+  const shop = explorer.locator('[aria-label="shop"]');
   const item = page.getByText("Dunderstory: Explore Folder", { exact: true }).first();
-  await item.hover();
+  // A menu opened during startup can predate extension command registration.
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await shop.click({ button: "right" });
+    try {
+      await item.hover({ timeout: 4000 });
+      break;
+    } catch (error) {
+      if (!(error instanceof errors.TimeoutError) || attempt === 3) throw error;
+      await page.keyboard.press("Escape");
+    }
+  }
   await item.click({ delay: 80 });
   await item.waitFor({ state: "hidden" });
   const map = page.frameLocator("iframe.webview").frameLocator("#active-frame");
@@ -59,6 +69,7 @@ try {
   await search.fill("Order.total");
   await search.press("Enter");
   await inspect.getByText("Calculate the discounted total in cents.").waitFor();
+  await map.locator(".tile.kind-method .tile-doc").filter({ hasText: "Calculate the discounted total" }).waitFor();
   await page.screenshot({ path: ".build/details.png", scale: "css" });
   await map.locator(".view-button").filter({ hasText: "Relationships" }).click();
   await map.locator(".relationship-outgoing button").filter({ hasText: "discount" }).waitFor();
