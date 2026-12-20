@@ -4,6 +4,7 @@ import { cp, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/pr
 import * as os from "node:os";
 import * as path from "node:path";
 import test, { type TestContext } from "node:test";
+import { git as isolatedGit } from "../../src/host/git";
 import { history, matches, openScope, read, refs, resolveCommit } from "../../src/host/repository";
 
 const signal = () => new AbortController().signal;
@@ -35,6 +36,14 @@ function commit(root: string, message: string): string {
   git(root, "commit", "-qm", message);
   return git(root, "rev-parse", "HEAD");
 }
+
+test("the isolated Git process discovers a worktree with the user's global config disabled", async (t) => {
+  const root = await directory(t);
+  init(root);
+  const output = await isolatedGit(root, ["rev-parse", "--show-toplevel"], signal());
+  assert.equal(await realpath(output.toString("utf8").trimEnd()), root);
+  assert.equal((await openScope(root, root)).git, true);
+});
 
 test("nested focus sees its siblings while a capped workspace never enrolls them", async (t) => {
   const root = await directory(t);

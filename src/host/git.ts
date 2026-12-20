@@ -1,5 +1,4 @@
 import { execFile } from "node:child_process";
-import { devNull } from "node:os";
 
 const metadataLimit = 16 * 1024 * 1024;
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -11,7 +10,8 @@ function gitEnvironment(): NodeJS.ProcessEnv {
   return {
     ...environment,
     GIT_ALLOW_PROTOCOL: "",
-    GIT_CONFIG_GLOBAL: devNull,
+    // Git for Windows understands /dev/null but rejects Node's device namespace path.
+    GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_LITERAL_PATHSPECS: "1",
     GIT_NO_LAZY_FETCH: "1",
