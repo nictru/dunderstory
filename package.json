@@ -4,7 +4,7 @@
   "icon": "dist/icon.png",
   "description": "Explore Python structure, trace dependencies and calls, and find cognitive complexity hotspots with Griffe and Complexipy.",
   "version": "0.2.0",
-  "publisher": "dunderstory",
+  "publisher": "NicoTrummer",
   "repository": {
     "type": "git",
     "url": "https://github.com/nictru/dunderstory.git"

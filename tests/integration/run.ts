@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import * as vscode from "vscode";
+import manifest from "../../package.json";
 import { isHostMessage, type HostMessage } from "../../contract/protocol";
 import { createVsCodeSession } from "../../src/host/extension";
 import type { PanelPort } from "../../src/host/session";
@@ -20,7 +21,7 @@ export async function run() {
   const project = vscode.workspace.workspaceFolders![0].uri;
   const shop = vscode.Uri.joinPath(project, "src/shop");
   const admin = vscode.Uri.joinPath(project, "src/admin");
-  const extension = vscode.extensions.getExtension("dunderstory.dunderstory")!;
+  const extension = vscode.extensions.getExtension(`${manifest.publisher}.${manifest.name}`);
   assert.ok(extension);
   await vscode.commands.executeCommand("dunderstory.exploreFolder", shop);
   const tabs = () =>

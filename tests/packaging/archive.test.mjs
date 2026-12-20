@@ -43,6 +43,8 @@ test("the VSIX runs outside the checkout with Python site packages disabled", as
   }
   const packaged = JSON.parse(await readFile(join(extension, "package.json"), "utf8"));
   assert.equal(packaged.name, "dunderstory");
+  assert.equal(packaged.publisher, "NicoTrummer");
+  assert.match(Buffer.from(archive["extension.vsixmanifest"]).toString("utf8"), /<Identity\b[^>]*\bPublisher="NicoTrummer"/);
   assert.equal(packaged.displayName, "Dunderstory — Python Code Explorer");
   assert.deepEqual(await readFile(join(extension, packaged.icon)), await readFile("assets/icon.png"));
   assert.deepEqual(
