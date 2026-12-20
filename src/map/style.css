@@ -242,6 +242,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-stage:foc
 .tile[aria-pressed="true"] > .tile-label { font-weight: 700; }
 .tile:focus-visible { outline-offset: -3px; }
 .tile-label {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -263,6 +264,28 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .map-stage:foc
 .tile.is-compact .icon, .tile.is-compact .tile-count { display: none; }
 .tile.is-tiny .tile-label { visibility: hidden; }
 .tile-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-doc {
+  color: color-mix(in srgb, var(--foreground) 65%, var(--muted));
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  overflow: hidden;
+}
+.tile-doc.is-inline {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 11px;
+}
+.tile-doc:not(.is-inline) {
+  position: absolute;
+  inset: 25px 9px auto;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
 .tile-count {
   margin-left: auto;
   padding-inline: 4px;

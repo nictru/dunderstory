@@ -92,9 +92,13 @@ test("real scanner and session drive the bundled webview without a desktop windo
   );
   const status = page.locator("#map-status");
   await status.getByText("4 files parsed", { exact: true }).waitFor();
-  await page
-    .getByRole("button", { name: "Module shop.orders", exact: true })
-    .dblclick({ position: { x: 14, y: 12 } });
+  const orders = page.getByRole("button", { name: "Module shop.orders", exact: true });
+  const moduleDoc = orders.locator(".tile-doc");
+  assert.equal(await moduleDoc.innerText(), "Order management.");
+  const docBox = await moduleDoc.boundingBox();
+  const classBox = await page.getByRole("button", { name: "Class shop.orders.Order", exact: true }).boundingBox();
+  assert.ok(docBox && classBox && docBox.y + docBox.height <= classBox.y);
+  await orders.dblclick({ position: { x: 14, y: 12 } });
   await page.locator("[data-crumb-id]").filter({ hasText: "orders" }).waitFor();
   await page.locator("#public-only").check();
   const search = page.locator("#map-search");
@@ -102,6 +106,8 @@ test("real scanner and session drive the bundled webview without a desktop windo
   await page.getByText("No matching symbols").waitFor();
   await search.fill("Order.total");
   await search.press("Enter");
+  const methodDoc = page.locator(".tile.kind-method .tile-doc");
+  assert.equal(await methodDoc.innerText(), "Calculate the discounted total in cents.");
   await page.locator("#open-source").click();
   await page.waitForFunction(() => document.querySelector(".symbol-name")?.textContent === "total");
   assert.deepEqual(opened, { path: "orders.py", startLine: 12, endLine: 14 });
@@ -113,6 +119,7 @@ test("real scanner and session drive the bundled webview without a desktop windo
   await page.locator(".relationship-outgoing button").filter({ hasText: "discount" }).click();
   await page.locator(".relationship-incoming button").filter({ hasText: "total" }).click();
   await view("Complexity");
+  await methodDoc.waitFor({ state: "visible" });
   assert.match(await page.locator(".score-summary").innerText(), /Within limit of 15/);
   await view("Structure");
   await session.revealCurrentSymbol();

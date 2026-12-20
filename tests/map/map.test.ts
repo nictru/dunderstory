@@ -172,6 +172,42 @@ test("click inspects, double-click focuses, source opens only through an explici
   assert.deepEqual(ui.sent.at(-1), { v: 1, type: "refresh", scope: "one" });
 });
 
+test("boxes preview plain text from the first paragraph and update on resize and refresh", (t) => {
+  const ui = recordingMap();
+  t.after(ui.dispose);
+  const data = structuredClone(shop);
+  const method = data.nodes.find((node) => node.id === total)!;
+  method.doc = "  Calculate <amount>\n  after discounts.\n \nArgs:\n    amount: In cents.";
+  ui.reset();
+  ui.publish(data);
+  const preview = (id: string) => ui.tile(id).querySelector(".tile-doc");
+  assert.equal(preview("shop.orders")?.textContent, "Order management.");
+  assert.equal(preview(helper), null);
+  ui.resize(420, 300);
+  assert.equal(preview("shop.orders"), null);
+  ui.by('[aria-label="Zoom in"]').click();
+  ui.by('[aria-label="Zoom in"]').click();
+  assert.equal(preview("shop.orders")?.textContent, "Order management.");
+  ui.reveal(total);
+  assert.equal(preview(total)?.textContent, "Calculate <amount> after discounts.");
+  assert.equal(preview(total)?.childElementCount, 0);
+  assert.equal(ui.by(".doc-text").textContent, method.doc);
+  ui.resize(125, 300);
+  assert.equal(preview(total), null);
+  ui.resize(500, 40);
+  assert.equal(preview(total), null);
+  ui.resize(500, 300);
+  ui.by(".views button:nth-child(3)").click();
+  assert.equal(preview(total)?.textContent, "Calculate <amount> after discounts.");
+  method.doc = "Updated.";
+  ui.publish(data, 2);
+  assert.equal(preview(total)?.textContent, "Updated.");
+  delete method.doc;
+  ui.publish(data, 3);
+  assert.equal(preview(total), null);
+  assert.equal(ui.tile(total).hasAttribute("aria-description"), false);
+});
+
 test("small children collapse at narrow widths and remain reachable from members and search", (t) => {
   const ui = recordingMap();
   t.after(ui.dispose);
@@ -182,6 +218,7 @@ test("small children collapse at narrow widths and remain reachable from members
   ui.publish({ ...shop, nodes: [...shop.nodes, ...functions] });
   ui.resize(500, 285);
   assert.equal(ui.tile("shop.orders").dataset.collapsed, "true");
+  assert.equal(ui.tile("shop.orders").querySelector(".tile-doc")?.textContent, "Order management.");
   assert.equal(ui.document.querySelector(`[data-node-id="${helper}"]`), null);
   ui.tile("shop.orders").click();
   const row = ui.by(`[data-member-id="${helper}"]`);

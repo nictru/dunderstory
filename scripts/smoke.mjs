@@ -47,9 +47,8 @@ try {
   await status.getByText("4 files parsed", { exact: true }).waitFor();
   const search = map.locator("#map-search");
   const inspect = map.locator(".inspector-body");
-  const tile = (name) => map.locator("[data-node-id]").filter({ hasText: name }).first();
   await page.screenshot({ path: ".build/map.png", scale: "css" });
-  await tile("orders").dblclick({ position: { x: 18, y: 12 } });
+  await map.getByRole("button", { name: "Module shop.orders", exact: true }).dblclick({ position: { x: 18, y: 12 } });
   await map.locator("[data-crumb-id]").filter({ hasText: "orders" }).first().waitFor();
   await search.fill("_tiny");
   await map.locator("[data-search-id]").first().click();

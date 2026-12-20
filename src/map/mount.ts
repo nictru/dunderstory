@@ -86,6 +86,14 @@ function amount(count: number, singular: string, plural = `${singular}s`): strin
   return `${count.toLocaleString()} ${count === 1 ? singular : plural}`;
 }
 
+function docPreview(doc: string): string {
+  // Bound the text laid out during pan and zoom, even for generated single-line docs.
+  const limit = 512;
+  const paragraph = doc.trimStart().slice(0, limit + 1).split(/\n\s*\n/, 1)[0];
+  const text = paragraph.length > limit ? paragraph.slice(0, limit) + "…" : paragraph;
+  return text.replace(/\s+/g, " ").trimEnd();
+}
+
 function location(source: Source): string {
   return source.startLine === source.endLine
     ? `${source.path}:${source.startLine}`
@@ -707,6 +715,32 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
     renderTiles();
   }
 
+  function renderDocPreview(cell: HTMLButtonElement, tile: Tile, width: number, height: number): void {
+    const inline = tile.children > 0 && !tile.collapsed;
+    // Expanded boxes have only their header. Other boxes can use up to three full lines below it.
+    const lines = inline ? 1 : Math.min(3, Math.floor((height - 32) / 16));
+    const room = inline ? width >= 260 && height >= 27 : width >= 140 && lines > 0;
+    const doc = room && tile.node.doc ? docPreview(tile.node.doc) : "";
+    let preview = cell.querySelector<HTMLElement>(".tile-doc");
+    if (!doc) {
+      if (preview) {
+        cell.removeAttribute("aria-description");
+        preview.remove();
+      }
+      return;
+    }
+    if (!preview) {
+      preview = make("span", "tile-doc");
+      cell.querySelector(".tile-count")!.before(preview);
+    }
+    if (preview.textContent !== doc) {
+      preview.textContent = doc;
+      cell.setAttribute("aria-description", doc);
+    }
+    preview.classList.toggle("is-inline", inline);
+    preview.style.webkitLineClamp = String(lines);
+  }
+
   function renderTiles(): void {
     const viewport = clampViewport(state.viewport);
     state = { ...state, viewport };
@@ -755,6 +789,7 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
       caption.style.marginLeft = `${Math.max(0, -x)}px`;
       caption.style.width = `${visibleWidth}px`;
       caption.style.marginTop = `${tile.children > 0 && !tile.collapsed ? 0 : Math.max(0, -y)}px`;
+      renderDocPreview(cell, tile, visibleWidth, visibleHeight);
       cell.classList.toggle("is-compact", visibleWidth < 85 || visibleHeight < 27);
       cell.classList.toggle("is-tiny", visibleWidth < 38 || visibleHeight < 17);
       cell.classList.toggle("is-narrow", visibleWidth < 130);
