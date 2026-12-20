@@ -1,0 +1,107 @@
+// Full desktop acceptance test in a disposable profile with the built VSIX installed.
+import { _electron as electron } from "playwright-core";
+import { resolveCliPathFromVSCodeExecutablePath } from "@vscode/test-electron";
+import { execFileSync } from "node:child_process";
+import assert from "node:assert/strict";
+import { readFile, writeFile } from "node:fs/promises";
+import { resolve, join } from "node:path";
+import { testProfile } from "./vscode.mjs";
+import manifest from "../package.json" with { type: "json" };
+
+const env = await testProfile();
+let app, page;
+try {
+  const vsix = resolve(`${manifest.name}-${manifest.version}.vsix`);
+  execFileSync(
+    resolveCliPathFromVSCodeExecutablePath(env.executable),
+    [...env.flags, "--install-extension", vsix, "--force"],
+    { stdio: "inherit", shell: process.platform === "win32" },
+  );
+  app = await electron.launch({
+    executablePath: env.executable,
+    args: [
+      ...env.flags,
+      "--disable-workspace-trust",
+      "--skip-welcome",
+      "--skip-release-notes",
+      "--disable-updates",
+      "--disable-telemetry",
+      "--host-resolver-rules=MAP * ~NOTFOUND",
+      env.workspace,
+    ],
+    timeout: 20000,
+  });
+  page = await app.firstWindow();
+  page.setDefaultTimeout(12000);
+  page.on("pageerror", (error) => console.warn(error.message));
+  await page.route(/^https?:/, (route) => route.abort());
+  const explorer = page.locator(".explorer-folders-view");
+  await explorer.locator('[aria-label="src"]').click();
+  await explorer.locator('[aria-label="shop"]').click({ button: "right" });
+  const item = page.getByText("Dunderstory: Explore Folder", { exact: true }).first();
+  await item.hover();
+  await item.click({ delay: 80 });
+  await item.waitFor({ state: "hidden" });
+  const map = page.frameLocator("iframe.webview").frameLocator("#active-frame");
+  const status = map.locator("#map-status");
+  await status.getByText("4 files parsed").waitFor();
+  const search = map.locator("#map-search");
+  const inspect = map.locator(".inspector-body");
+  const tile = (name) => map.locator("[data-node-id]").filter({ hasText: name }).first();
+  await page.screenshot({ path: ".build/map.png", scale: "css" });
+  await tile("orders").dblclick({ position: { x: 18, y: 12 } });
+  await map.locator("[data-crumb-id]").filter({ hasText: "orders" }).first().waitFor();
+  await search.fill("_tiny");
+  await map.locator("[data-search-id]").first().click();
+  await inspect.getByText("_tiny", { exact: true }).first().waitFor();
+  await map.locator("#public-only").check();
+  await search.fill("_tiny");
+  await map.getByText("No matching symbols").waitFor();
+  await search.fill("Order.total");
+  await search.press("Enter");
+  await inspect.getByText("Calculate the discounted total in cents.").waitFor();
+  await page.screenshot({ path: ".build/details.png", scale: "css" });
+  await map.locator("#open-source").click();
+  await page.locator(".tab").filter({ hasText: "orders.py" }).first().waitFor();
+  // Move away from total before revealing, to verify a real editor-to-map transition.
+  await page.locator(".monaco-editor .view-line").filter({ hasText: "_tiny" }).first().click();
+  await page.keyboard.press("F1");
+  const palette = page.locator(".quick-input-widget input").first();
+  await palette.fill(">Dunderstory: Reveal Current Symbol");
+  await page
+    .locator(".quick-input-list .monaco-list-row")
+    .filter({ hasText: "Reveal Current Symbol" })
+    .first()
+    .click();
+  await inspect.locator(".symbol-name").filter({ hasText: "_tiny" }).waitFor();
+  assert.equal(await map.locator("#public-only").isChecked(), false);
+  await map.locator("#public-only").check();
+  await search.fill("Order.total");
+  await search.press("Enter");
+  await inspect.getByText("Calculate the discounted total in cents.").waitFor();
+  const report = join(env.workspace, "src/shop/report.py");
+  const saved = await readFile(report);
+  await writeFile(report, "def broken(:\n");
+  await status.filter({ hasText: "report.py" }).waitFor();
+  await inspect.getByText("Calculate the discounted total in cents.").waitFor();
+  await writeFile(report, saved);
+  await status.getByText("4 files parsed").waitFor();
+  assert.ok(await map.locator("#public-only").isChecked());
+  await page.screenshot({ path: ".build/beside.png", scale: "css" });
+  console.log("Installed VSIX walkthrough passed.");
+} catch (error) {
+  console.log(
+    "Map status:",
+    await page
+      ?.frameLocator("iframe.webview")
+      .frameLocator("#active-frame")
+      .locator("#map-status")
+      .textContent({ timeout: 1000 })
+      .catch(() => "unavailable"),
+  );
+  await page?.screenshot({ path: ".build/smoke-failure.png", scale: "css" }).catch(() => {});
+  throw error;
+} finally {
+  await app?.close();
+  await env.close();
+}

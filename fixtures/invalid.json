@@ -1,0 +1,20 @@
+[
+  {},
+  {
+    "type": "ready",
+    "v": 2
+  },
+  {
+    "v": 1,
+    "type": "openSource",
+    "scope": "one",
+    "revision": 1,
+    "id": "shop",
+    "path": "/tmp/x.py"
+  },
+  {
+    "v": 1,
+    "type": "refresh",
+    "scope": 12
+  }
+]

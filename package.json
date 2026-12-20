@@ -1,0 +1,115 @@
+{
+  "name": "dunderstory",
+  "displayName": "Dunderstory — Python Code Explorer",
+  "icon": "dist/icon.png",
+  "description": "Discover the code beneath the canopy. Navigate Python packages, classes and functions in a zoomable treemap powered by Griffe.",
+  "version": "0.1.0",
+  "publisher": "dunderstory",
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Visualization",
+    "Programming Languages",
+    "Other"
+  ],
+  "keywords": [
+    "python",
+    "griffe",
+    "treemap",
+    "visualization"
+  ],
+  "main": "./dist/extension.js",
+  "extensionKind": [
+    "ui"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "dunderstory.exploreFolder",
+        "title": "Dunderstory: Explore Folder"
+      },
+      {
+        "command": "dunderstory.revealCurrentSymbol",
+        "title": "Dunderstory: Reveal Current Symbol"
+      },
+      {
+        "command": "dunderstory.refresh",
+        "title": "Dunderstory: Refresh",
+        "icon": "$(refresh)"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "dunderstory.exploreFolder",
+          "when": "explorerResourceIsFolder && resourceScheme == file",
+          "group": "navigation@20"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "dunderstory.revealCurrentSymbol",
+          "when": "editorLangId == python && resourceScheme == file",
+          "group": "navigation@20"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Dunderstory",
+      "properties": {
+        "dunderstory.pythonPath": {
+          "type": "string",
+          "scope": "machine",
+          "default": "",
+          "description": "Absolute path to a Python 3.11 or newer executable. Leave empty to find Python on PATH."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "contract": "node scripts/contract.mjs",
+    "typecheck": "tsc --noEmit && uv run --frozen mypy python",
+    "typecheck:host": "tsc -p tsconfig.host.json",
+    "typecheck:map": "tsc -p tsconfig.map.json",
+    "test:contract": "tsx --test tests/contract/*.test.ts && uv run --frozen pytest -q tests/contract",
+    "test:host": "tsx --test tests/host/*.test.ts",
+    "test:map": "tsx --test tests/map/*.test.ts",
+    "test:scanner": "uv run --frozen pytest -q tests/scanner",
+    "test:integration": "node scripts/integration.mjs",
+    "test:scale": "tsx --test tests/scale/*.test.ts",
+    "test": "npm run test:contract && npm run test:scanner && npm run test:host && npm run test:map",
+    "package:vsix": "node scripts/package.mjs",
+    "test:vsix": "node --test tests/packaging/*.test.mjs",
+    "verify": "npm run build && npm run typecheck && npm test && npm run test:headless && npm run test:scale && npm run package:vsix && npm run test:vsix",
+    "test:installed": "node scripts/smoke.mjs",
+    "test:headless": "tsx --test tests/headless/*.test.ts",
+    "verify:desktop": "npm run verify && npm run test:integration && npm run test:installed"
+  },
+  "devDependencies": {
+    "@types/d3-hierarchy": "^3.1.7",
+    "@types/jsdom": "^30.0.0",
+    "@types/node": "^22.20.8",
+    "@types/vscode": "^1.96.0",
+    "@vscode/test-electron": "^4.0.0",
+    "@vscode/vsce": "^4.1.1",
+    "ajv": "^8.20.0",
+    "d3-hierarchy": "^3.1.3",
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "jsdom": "^27.4.0",
+    "json-schema-to-typescript": "^16.0.0",
+    "playwright-core": "^1.66.1",
+    "tsx": "^4.23.16",
+    "typescript": "5.9"
+  }
+}

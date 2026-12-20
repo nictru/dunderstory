@@ -1,0 +1,29 @@
+[
+  {
+    "type": "ready",
+    "v": 1
+  },
+  {
+    "type": "reset",
+    "scope": "one",
+    "label": "shop",
+    "v": 1
+  },
+  {
+    "type": "scanning",
+    "scope": "one",
+    "v": 1
+  },
+  {
+    "type": "refresh",
+    "scope": "one",
+    "v": 1
+  },
+  {
+    "type": "reveal",
+    "scope": "one",
+    "revision": 2,
+    "v": 1,
+    "id": "shop.orders.Order.total"
+  }
+]

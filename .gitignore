@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.build/
+.venv/
+.vscode-test/
+*.vsix
+__pycache__/
+*.pyc
+.mypy_cache/
+.pytest_cache/
+.DS_Store

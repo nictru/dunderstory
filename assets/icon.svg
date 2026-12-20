@@ -1,4 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#9333ea"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#ffffff">VG</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256">
+  <title>Dunderstory</title>
+  <rect width="64" height="64" rx="14" fill="#0b292c"/>
+  <path fill="#d8f7dc" d="M29 56v-9L15 38h8l6 4v-4h6v4l6-4h8l-14 9v9Z"/>
+  <rect x="18" y="7" width="15" height="13" rx="3" fill="#c3f460"/>
+  <rect x="35" y="10" width="11" height="10" rx="3" fill="#79df6b"/>
+  <rect x="7" y="22" width="16" height="14" rx="3" fill="#52d591"/>
+  <rect x="25" y="22" width="14" height="14" rx="3" fill="#20b884"/>
+  <rect x="41" y="22" width="16" height="14" rx="3" fill="#4ddaca"/>
 </svg>

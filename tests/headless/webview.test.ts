@@ -1,0 +1,128 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { chromium } from "playwright-core";
+import { ExplorerSession, type PanelPort } from "../../src/host/session";
+import { scanWithPython } from "../../src/host/python";
+import type { Source } from "../../contract/protocol";
+
+test("real scanner and session drive the bundled webview without a desktop window", async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "dunderstory-headless-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const root = join(folder, "shop");
+  await cp("fixtures/shop-project/src/shop", root, { recursive: true });
+  const browser = await chromium.launch({
+    headless: true,
+    ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: "chrome" }),
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1100, height: 780 }, colorScheme: "dark" });
+  page.setDefaultTimeout(5000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const python =
+    process.env.DUNDERSTORY_TEST_PYTHON ||
+    resolve(process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python");
+  let send!: (message: unknown) => void;
+  let savedChange!: () => void;
+  let opened: Source | undefined;
+  const disposable = { dispose() {} };
+  const panel: PanelPort = {
+    ...disposable,
+    reveal() {},
+    onDispose: () => disposable,
+    onMessage(listener) {
+      send = listener;
+      return disposable;
+    },
+    send: (message) =>
+      page.evaluate((data) => {
+        window.dispatchEvent(new MessageEvent("message", { data }));
+        return true;
+      }, message),
+  };
+  const session = new ExplorerSession<string>({
+    chooseFolder: async () => ({ path: root, label: "shop" }),
+    createPanel: () => panel,
+    watch(_, handler) {
+      savedChange = handler;
+      return disposable;
+    },
+    schedule(handler, ms) {
+      const timer = setTimeout(handler, ms);
+      return { dispose: () => clearTimeout(timer) };
+    },
+    scan: (dir, signal) => scanWithPython(dir.path, process.cwd(), python, signal),
+    openSource: async (_, source) => {
+      opened = source;
+    },
+    activeLocation: async () => ({ path: "orders.py", line: 17, isSaved: () => true }),
+    explain: (message) => errors.push(message),
+  });
+  t.after(() => session.dispose());
+  await session.exploreFolder(root);
+  await page.exposeFunction("sendIntent", send);
+  await page.addInitScript(`
+    window.acquireVsCodeApi = () => ({
+      postMessage: window.sendIntent, getState() {}, setState() {}
+    })
+  `);
+  // Intercept every request locally, including the document. No HTTP server or CDN.
+  await page.route("**/*", async (route) => {
+    const name = new URL(route.request().url()).pathname.slice(1);
+    if (!name)
+      return route.fulfill({
+        contentType: "text/html",
+        headers: {
+          "Content-Security-Policy":
+            "default-src 'none'; style-src 'self'; img-src 'self'; script-src 'nonce-test'",
+        },
+        body: '<!DOCTYPE html><link href="/map.css" rel="stylesheet"><body class="vscode-dark"><div id="app"></div><script nonce="test" src="/map.js"></script>',
+      });
+    if (!["map.css", "map.js", "icon.png"].includes(name)) return route.abort();
+    await route.fulfill({ path: resolve("dist", name) });
+  });
+  await page.goto("https://dunderstory.test/");
+  assert.equal(await page.locator(".product-name").innerText(), "Dunderstory");
+  assert.match(
+    await page.locator(".product .icon-brand").evaluate((el) => getComputedStyle(el).backgroundImage),
+    /icon\.png/,
+  );
+  const status = page.locator("#map-status");
+  await status.filter({ hasText: "4 files parsed" }).waitFor();
+  await page
+    .getByRole("button", { name: "Module shop.orders", exact: true })
+    .dblclick({ position: { x: 14, y: 12 } });
+  await page.locator("[data-crumb-id]").filter({ hasText: "orders" }).waitFor();
+  await page.locator("#public-only").check();
+  const search = page.locator("#map-search");
+  await search.fill("_tiny");
+  await page.getByText("No matching symbols").waitFor();
+  await search.fill("Order.total");
+  await search.press("Enter");
+  await page.locator("#open-source").click();
+  await page.waitForFunction(() => document.querySelector(".symbol-name")?.textContent === "total");
+  assert.deepEqual(opened, { path: "orders.py", startLine: 12, endLine: 14 });
+  await session.revealCurrentSymbol();
+  await page.locator(".symbol-name").filter({ hasText: "_tiny" }).waitFor();
+  assert.equal(await page.locator("#public-only").isChecked(), false);
+  await page.setViewportSize({ width: 520, height: 760 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.locator("body").evaluate((body) => {
+    body.setAttribute("class", "vscode-light");
+  });
+  const report = join(root, "report.py");
+  const original = await readFile(report);
+  await writeFile(report, "def broken(:\n");
+  savedChange();
+  await status.filter({ hasText: "report.py" }).waitFor();
+  const rect = await status.boundingBox();
+  assert.ok(rect && rect.y + rect.height <= 760);
+  await writeFile(report, original);
+  savedChange();
+  await status.filter({ hasText: "4 files parsed" }).waitFor();
+  assert.equal(await page.locator(".symbol-name").innerText(), "_tiny");
+  assert.deepEqual(errors, []);
+});

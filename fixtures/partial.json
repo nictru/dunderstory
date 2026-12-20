@@ -1,0 +1,182 @@
+{
+  "v": 1,
+  "rootId": "shop",
+  "filesSeen": 5,
+  "filesParsed": 4,
+  "issues": [
+    {
+      "code": "syntax",
+      "message": "invalid syntax",
+      "path": "broken.py"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "shop",
+      "parentId": null,
+      "kind": "package",
+      "name": "shop",
+      "qualifiedName": "shop",
+      "public": true,
+      "source": {
+        "path": "__init__.py",
+        "startLine": 1,
+        "endLine": 5
+      },
+      "attributes": [],
+      "imports": [
+        "from .orders import Order"
+      ],
+      "bases": [],
+      "doc": "Checkout and pricing tools."
+    },
+    {
+      "id": "shop.orders",
+      "parentId": "shop",
+      "kind": "module",
+      "name": "orders",
+      "qualifiedName": "shop.orders",
+      "public": true,
+      "source": {
+        "path": "orders.py",
+        "startLine": 1,
+        "endLine": 18
+      },
+      "attributes": [],
+      "imports": [
+        "import decimal as dec",
+        "from .pricing import discount"
+      ],
+      "bases": [],
+      "doc": "Order management."
+    },
+    {
+      "id": "shop.orders.Order",
+      "parentId": "shop.orders",
+      "kind": "class",
+      "name": "Order",
+      "qualifiedName": "shop.orders.Order",
+      "public": true,
+      "source": {
+        "path": "orders.py",
+        "startLine": 7,
+        "endLine": 14
+      },
+      "attributes": [
+        {
+          "name": "currency",
+          "public": true,
+          "annotation": "str",
+          "source": {
+            "path": "orders.py",
+            "startLine": 10,
+            "endLine": 10
+          }
+        }
+      ],
+      "imports": [],
+      "bases": [],
+      "doc": "A customer's shopping basket."
+    },
+    {
+      "id": "shop.orders.Order.total",
+      "parentId": "shop.orders.Order",
+      "kind": "method",
+      "name": "total",
+      "qualifiedName": "shop.orders.Order.total",
+      "public": true,
+      "source": {
+        "path": "orders.py",
+        "startLine": 12,
+        "endLine": 14
+      },
+      "attributes": [],
+      "imports": [],
+      "bases": [],
+      "signature": "total(amount: int) -> int",
+      "doc": "Calculate the discounted total in cents."
+    },
+    {
+      "id": "shop.orders._tiny",
+      "parentId": "shop.orders",
+      "kind": "function",
+      "name": "_tiny",
+      "qualifiedName": "shop.orders._tiny",
+      "public": false,
+      "source": {
+        "path": "orders.py",
+        "startLine": 17,
+        "endLine": 18
+      },
+      "attributes": [],
+      "imports": [],
+      "bases": [],
+      "signature": "_tiny() -> int"
+    },
+    {
+      "id": "shop.pricing",
+      "parentId": "shop",
+      "kind": "package",
+      "name": "pricing",
+      "qualifiedName": "shop.pricing",
+      "public": true,
+      "source": {
+        "path": "pricing/__init__.py",
+        "startLine": 1,
+        "endLine": 6
+      },
+      "attributes": [],
+      "imports": [],
+      "bases": []
+    },
+    {
+      "id": "shop.pricing.discount",
+      "parentId": "shop.pricing",
+      "kind": "function",
+      "name": "discount",
+      "qualifiedName": "shop.pricing.discount",
+      "public": true,
+      "source": {
+        "path": "pricing/__init__.py",
+        "startLine": 4,
+        "endLine": 6
+      },
+      "attributes": [],
+      "imports": [],
+      "bases": [],
+      "signature": "discount(amount: int) -> int"
+    },
+    {
+      "id": "shop.report",
+      "parentId": "shop",
+      "kind": "module",
+      "name": "report",
+      "qualifiedName": "shop.report",
+      "public": true,
+      "source": {
+        "path": "report.py",
+        "startLine": 1,
+        "endLine": 9
+      },
+      "attributes": [],
+      "imports": [],
+      "bases": []
+    },
+    {
+      "id": "shop.report.report",
+      "parentId": "shop.report",
+      "kind": "function",
+      "name": "report",
+      "qualifiedName": "shop.report.report",
+      "public": true,
+      "source": {
+        "path": "report.py",
+        "startLine": 8,
+        "endLine": 9
+      },
+      "attributes": [],
+      "imports": [],
+      "bases": []
+    }
+  ]
+}
