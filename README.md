@@ -1,78 +1,103 @@
-# Dunderstory — Python Code Explorer
+# Dunderstory
 
 [![CI](https://github.com/nictru/dunderstory/actions/workflows/ci.yml/badge.svg)](https://github.com/nictru/dunderstory/actions/workflows/ci.yml)
 
-*Discover the code beneath the canopy.*
+**Explore Python code visually in VS Code.** Zoom from a package to a method, see who calls it, then jump to the lines that make it hard to follow. All three views share your selection.
 
-Explore the structure of a Python project, follow dependencies in both directions and find functions that are hard to follow. Switch between **Structure**, **Relationships** and **Complexity** without losing your selection.
+[Install](#install) · [Follow a call](#follow-a-call) · [Find complex code](#find-complex-code) · [Build locally](#build-locally)
+
+![Dunderstory maps 739 definitions in Griffe. The selected google module shows 23 members, three incoming links and five outgoing links in the inspector.](docs/screenshots/structure.png)
+
+*The Structure view shows the source of Griffe 2.4.1. Larger boxes contain more definitions. Select a box to see its members, relationships and highest complexity score.*
 
 ## Install
 
-Download the VSIX from the artifacts of a [successful CI run on main](https://github.com/nictru/dunderstory/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess), or build it locally with the steps below.
+You need desktop VS Code 1.96 or newer, Python 3.11 or newer and a trusted local workspace. The extension bundles [Griffe](https://github.com/mkdocstrings/griffe) and [Complexipy](https://github.com/rohaquinlop/complexipy). It runs locally without importing your project or installing its dependencies.
 
-Use desktop VS Code 1.96 or newer and Python 3.11 or newer. In the Extensions view, choose **… → Install from VSIX…** and select `dunderstory-0.2.0.vsix`. Open a trusted local workspace.
+1. Sign in to GitHub and open the latest [successful CI run on main](https://github.com/nictru/dunderstory/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess). Download the `.vsix` under **Artifacts**, or [build it locally](#build-locally).
+2. In VS Code, open **Extensions → … → Install from VSIX…** and select the downloaded file.
+3. Right-click a Python package or folder in Explorer and choose **Dunderstory: Explore Folder**. The map opens in an editor tab and refreshes when you save.
 
-The VSIX includes Griffe and the WebAssembly build of Complexipy. There is no pip install or project setup. On Windows the extension first tries `py -3`. It then tries `python3` and `python` on PATH. To choose a specific interpreter, set **Dunderstory › Python Path** (`dunderstory.pythonPath`) to an absolute executable path in User Settings. If you set an override, Dunderstory uses only that interpreter.
+## Explore a package
 
-## Explore
+Click a box to inspect it. Double-click a package, module or class to zoom in. Scroll or pinch to zoom around the pointer, drag to pan and use the breadcrumbs to move up. **Fit** resets the viewport.
 
-1. Right-click a folder in Explorer and choose **Dunderstory: Explore Folder**. You can also run the command from the Command Palette to pick a directory.
-2. Click a box to inspect it. Double-click to zoom into a container. Scroll or pinch to zoom around the pointer, then drag to pan. Use **Fit** to reset the viewport or the breadcrumbs to move up.
-3. Search by name or qualified name. Private definitions are included until you switch on **Public only**. The inspector lists members even when their boxes are too small to label.
-4. Choose **Open Source** in the inspector. From a saved Python editor, run **Dunderstory: Reveal Current Symbol** to return to the definition on the map. Revealing a private definition turns off Public only when necessary.
+The screenshots follow one example in Griffe. The `google` module under `_internal/docstrings` has 23 members. To find one without zooming, search for `google._read_parameters`. Private definitions are visible by default. **Public only** hides them and updates the graph and complexity counts.
 
-Use **Tab** to move between controls, **Ctrl+F** or **⌘F** to search, and the arrow keys to navigate results and members. **Enter** selects a member, **Space** zooms into it, and **Escape** closes an open list or steps up one level.
+### Follow a call
 
-### Relationships
+With `_read_parameters` selected, choose **Relationships → Calls**. Two functions call it on the left. It calls four targets on the right, including `_read_block_items`. Click a neighbor to follow it, or choose **L225** under **Source references** to open that call in the editor.
 
-Open **Relationships** at the root to see the most connected modules and groups of modules that import one another, directly or indirectly. Select a module or a member of a cycle to explore it. The arrows run from the caller or importer toward its dependency. **Referenced by** is on the left and **Depends on** is on the right. Follow any neighbor to make it the center of the graph. Use **Overview** to return.
+![The Calls graph centers on _read_parameters, with two callers on the left, four targets on the right and clickable source lines in the inspector.](docs/screenshots/relationships.png)
 
-Filter by imports, inheritance, calls, type references or other class uses. A function shows individual callers and callees. A class groups its methods’ links by related class when possible. A module groups cross-module links, including those inside its classes and functions. Choose an entry in **Source references** to open the first matching line for that source, target and relationship kind.
+For a wider view, select a class to group links across its methods, or a module to see dependencies between files. **Overview** ranks connected modules and shows groups with circular imports. Filter by imports, inheritance, calls, type references or other class uses.
 
-Links cover statically resolved definitions inside the selected folder. The scanner follows explicit imports, aliases, re-exports and some simple receiver assignments. Calls through runtime dispatch, ambiguous bindings, inherited methods and dynamically created attributes can be missing. Import cycles include conditional, type-checking and local imports, so a cycle alone does not imply a runtime failure.
+### Find complex code
 
-### Complexity
+Switch to **Complexity** with the same function selected. Four of the module’s 22 scored functions exceed the default limit of 15. The selected function scores 33. Under **Points by line**, line 272 contributes five points. Select it to see the control flow in context.
 
-Switch to **Complexity** for a heatmap. Box area still represents definition count. The number and color show the highest cognitive complexity score among the visible functions and methods inside. The inspector counts how many exceed **Limit** and ranks them. Select a function, then choose a line in **Points by line** to inspect the control flow contributing to its score.
+![The complexity heatmap highlights _read_parameters in red. Its inspector shows a score of 33 and the contribution from each source line.](docs/screenshots/complexity.png)
 
-The initial limit is 15. Green means at or below the limit, amber means above it and red means more than twice the limit. Gray means unscored, including regions with no mapped functions. Adjust the limit in the toolbar to fit your team. **Public only** recalculates the scores shown for each region and removes hidden definitions from the graph.
+Box size still reflects definition count. Color reflects the **highest cognitive complexity score** inside each box, so a single difficult method stays visible in a large package. Select a region to rank its functions and methods by score.
 
-Complexipy 9.0.0 runs locally in a worker with its default scoring rules. It only scores saved functions and methods that can be matched to the map. Module-level scripts, properties represented as attributes, and ignored or unmatched definitions have no individual scores. Use the score as a prompt to review readability. It cannot determine correctness, performance or business importance.
+| Color | Default score | How to read it |
+| --- | ---: | --- |
+| Green | 0–15 | Within the limit |
+| Amber | 16–30 | Above the limit |
+| Red | 31+ | More than twice the limit |
+| Gray | — | No matching score |
 
-### What the map represents
+Adjust **Limit** to suit your team. Complexipy measures how difficult control flow may be to follow. Use high scores to prioritize readability reviews. The score does not measure correctness or performance.
 
-The map shows folders, packages, modules, classes, functions and methods. Package initializers belong to their package. Each visible class, method and function adds one unit of area. Empty modules and packages have a minimum weight of one. Attributes, properties, bases and module imports appear in the inspector.
+## Navigation
 
-Griffe parses saved `.py` files locally without importing your project or installing its dependencies. Runtime-generated definitions, inherited members, imported aliases, notebooks and standalone stubs do not get their own boxes. The scanner skips symlinks, virtual environments, VCS and cache directories, `node_modules`, `build` and `dist`. The map follows one selected folder per window. Closing the tab drops its state.
+| Action | Control |
+| --- | --- |
+| Find a symbol by name or qualified name | **Ctrl+F** or **⌘F**, then arrow keys and **Enter** |
+| Browse a container’s members, including tiny boxes | **Tab** to Members, then arrow keys, **Enter** to select or **Space** to zoom |
+| Open the selected definition beside the map | **Open Source** |
+| Find the current editor symbol on the map | **Dunderstory: Reveal Current Symbol** in a saved Python editor |
+| Close an open list or go up one level | **Escape** |
+| Rescan saved files | **Dunderstory: Refresh** |
 
-### Troubleshooting
+## What the map covers
 
-- **Missing definitions** — Save your file. Check **View issues** for syntax errors, unsupported encodings or files larger than 2 MiB. For newer Python syntax, select an interpreter that supports it.
-- **Stale map** — If a full scan fails, the last successful map stays visible with navigation to source disabled. Fix the problem and select **Retry**. Use **Dunderstory: Refresh** for a manual scan.
-- **Large folders** — Select a smaller subfolder if the scan exceeds 30 seconds or the snapshot exceeds 32 MiB.
-- **Unavailable commands** — Check Workspace Trust and open a local folder in desktop VS Code. Remote and browser environments are outside the supported scope.
+- **Structure** includes folders, packages, modules, classes, functions and methods in saved `.py` files. Package initializers belong to their package. Properties and attributes appear in the inspector. Imported aliases, inherited members and runtime-generated definitions have no separate boxes.
+- **Relationships** follow statically resolved references inside the selected folder, including explicit imports, aliases, re-exports and some simple receiver assignments. Each source, target and relationship kind links to its first matching line. Runtime dispatch and ambiguous bindings can leave gaps. Cycles can include local, conditional and type-checking imports, so a cycle alone does not imply a runtime failure.
+- **Complexity** uses Complexipy 9.0.0 in a local WebAssembly worker. It scores functions and methods matched to the map. Module-level scripts, properties represented as attributes and ignored or unmatched definitions have no individual scores.
 
-## Continuous integration
+The scanner skips symlinks, virtual environments, VCS and cache directories, `node_modules`, `build` and `dist`. The explorer reuses one tab per window. Closing it clears the view state. There is no persistent index.
 
-Pull requests and pushes to `main` run the locked build, TypeScript and Python checks, unit tests, headless Chrome walkthrough, scale test and VSIX archive checks on Linux, macOS and Windows. Linux covers Python 3.11 and 3.15. macOS and Windows run Python 3.14.
+## Troubleshooting
 
-The Linux job on Python 3.15 also runs VS Code under Xvfb, exercises the extension host and installs the VSIX in a disposable profile. After these checks pass, it uploads the VSIX for 14 days.
+| Symptom | What to check |
+| --- | --- |
+| Python cannot be found | Set `dunderstory.pythonPath` in User Settings to an absolute Python 3.11+ executable path. Otherwise Dunderstory tries `py -3` on Windows, then `python3` and `python` on PATH. |
+| Definitions are missing | Save the file, check **Public only** and open **View issues**. Files with syntax errors, unsupported encodings or sizes above 2 MiB can be skipped. |
+| The map is stale | A failed refresh keeps the last successful view and disables source navigation. Fix the issue and choose **Retry**. |
+| A scan exceeds 30 seconds or the snapshot exceeds 32 MiB | Explore a smaller subfolder. |
+| Commands are unavailable | Use a trusted local folder in desktop VS Code. Remote workspaces and browser editions are unsupported. |
 
-## Develop
+## Build locally
 
-Use Node.js 24, npm, uv and Python 3.11+. From a fresh checkout run
+Use Node.js 24, npm, uv, Python 3.11+ and Google Chrome. To use a different Chromium executable, set `CHROMIUM_PATH`.
 
 ```sh
 npm ci
-uv sync --frozen
-npm run build
+uv sync --locked
 npm run verify
 ```
 
-Press **F5** to open the sample project in an Extension Development Host. Explore `src/shop`. The build generates TypeScript types and CSP-compatible validators from the JSON schema, bundles the host, worker and webview, and stages the Python library and Complexipy. The scanner sends decoded source only to the local host for scoring. The webview receives a validated snapshot with links, scores and line contributions. Rebuild after changing code.
+This builds the extension, runs the headless checks and writes `dunderstory-<version>.vsix` at the repository root. Set `DUNDERSTORY_TEST_PYTHON` to test a particular interpreter. For a development build, run `npm run build`, press **F5** and explore `src/shop` in the sample project.
 
-`npm test` runs the contract, scanner, host and map suites. **`npm run verify` opens no desktop windows.** It also checks types, drives the bundled webview in headless Chrome, runs a scale test, packages the VSIX and tests the extracted archive. Install Google Chrome or set `CHROMIUM_PATH` to your Chromium executable. Set `DUNDERSTORY_TEST_PYTHON` to exercise a particular Python version.
+### Continuous integration
 
-The checked-in Complexipy bindings can be regenerated with `scripts/rebuild-complexipy.sh` using Rust with the `wasm32-unknown-unknown` target and wasm-bindgen-cli 0.2.117. The script checks the upstream commit and builds with its locked dependencies. Update the bundled notices when changing dependency versions.
+Pull requests and pushes to `main` run type checks, unit tests, a headless Chrome walkthrough, a 10,000-definition scale test and extracted VSIX checks. Linux covers Python 3.11 and 3.15. macOS and Windows use Python 3.14.
 
-Only run `npm run verify:desktop` if you want visible VS Code tests. It adds an Extension Development Host run and an installed VSIX walkthrough in disposable profiles. Set `VSCODE_EXECUTABLE_PATH` to a local VS Code executable to avoid a test runtime download outside the standard macOS install.
+Linux on Python 3.15 also runs VS Code under Xvfb, tests the extension host and installs the VSIX in a disposable profile. The job uploads the tested VSIX for 14 days. Running `npm run verify:desktop` locally opens VS Code windows.
+
+### Implementation notes
+
+The build generates TypeScript types and validators from the JSON schema. The isolated Python scanner sends decoded source to the local host for scoring. The webview receives a validated snapshot with definitions, links, scores and line contributions.
+
+To regenerate the bundled Complexipy bindings, run `scripts/rebuild-complexipy.sh` with Rust’s `wasm32-unknown-unknown` target and wasm-bindgen-cli 0.2.117 installed. The script checks the upstream commit and builds with its locked dependencies. Update the bundled notices when changing dependency versions.
