@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import test from "node:test";
 import { build } from "esbuild";
 import { JSDOM } from "jsdom";
@@ -353,8 +354,8 @@ test("the bundled browser entry mounts through the VS Code port and renders sour
     outfile: "map.js",
     write: false,
   });
-  const script = assets.outputFiles.find((file) => file.path.endsWith("/map.js"))!.text;
-  const css = assets.outputFiles.find((file) => file.path.endsWith("/map.css"))!.text;
+  const script = assets.outputFiles.find((file) => basename(file.path) === "map.js")!.text;
+  const css = assets.outputFiles.find((file) => basename(file.path) === "map.css")!.text;
   assert.match(css, /--vscode-editor-background/);
   assert.match(css, /\.vscode-light/);
   assert.match(css, /\.vscode-dark/);
