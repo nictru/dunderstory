@@ -1,3 +1,5 @@
+import { band, defaultLimit, modes, renderInsights, scoreLabel, summarize, type Mode } from "./insights";
+import { graphFilter, relationships, renderGraph } from "./relationships";
 import { isHostMessage } from "../../contract/protocol";
 import type { HostMessage, MapMessage, Snapshot, Source, TreeNode } from "../../contract/protocol";
 import { canFocus, indexSnapshot, isStructural, layout, lineage, visibleTree } from "./layout";
@@ -24,6 +26,8 @@ export interface ViewState {
   viewport: Viewport;
   query: string;
   publicOnly: boolean;
+  mode?: Mode;
+  limit?: number;
 }
 
 const FIT: Viewport = { scale: 1, x: 0, y: 0 };
@@ -40,7 +44,13 @@ const KINDS: Record<TreeNode["kind"], string> = {
 };
 
 function freshState(scope: string): ViewState {
-  return { scope, ancestors: { focused: [], selected: [] }, viewport: { ...FIT }, query: "", publicOnly: false };
+  return {
+    scope,
+    ancestors: { focused: [], selected: [] },
+    viewport: { ...FIT },
+    query: "",
+    publicOnly: false,
+  };
 }
 
 function readState(value: unknown): ViewState | undefined {
@@ -63,6 +73,8 @@ function readState(value: unknown): ViewState | undefined {
     },
     query: typeof saved.query === "string" ? saved.query : "",
     publicOnly: saved.publicOnly === true,
+    mode: modes.find((mode) => saved.mode === mode),
+    limit: clamp(Math.round(finite(saved.limit, defaultLimit)), 1, 999),
   };
 }
 
@@ -165,6 +177,32 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
   header.append(brand, controls);
 
   const navigation = make("div", "navigation");
+  const views = make("div", "views");
+  views.setAttribute("aria-label", "View");
+  views.setAttribute("role", "group");
+  const modeButtons = modes.map((mode) => {
+    const control = button(mode, "view-button");
+    listen(control, "click", () => switchMode(mode));
+    views.append(control);
+    return control;
+  });
+  const limitLabel = make("label", "limit-label", "Limit");
+  const limitInput = make("input");
+  limitInput.type = "number";
+  limitInput.min = "1";
+  limitInput.max = "999";
+  limitInput.setAttribute("aria-label", "Complexity limit");
+  limitLabel.title = "Maximum acceptable cognitive complexity per function or method";
+  limitLabel.append(limitInput);
+  listen(limitInput, "change", () => {
+    const limit = Math.round(limitInput.valueAsNumber);
+    state.limit = Number.isFinite(limit) ? clamp(limit, 1, 999) : defaultLimit;
+    render();
+    persist();
+  });
+  listen<KeyboardEvent>(limitInput, "keydown", (event) => {
+    if (event.key === "Enter") limitInput.blur();
+  });
   const breadcrumbs = make("nav", "breadcrumbs");
   breadcrumbs.setAttribute("aria-label", "Map breadcrumbs");
   const zoomControls = make("div", "zoom-controls");
@@ -176,7 +214,7 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
   const fit = button("", "control fit", "Fit map");
   fit.append(icon("fit"), make("span", undefined, "Fit"));
   zoomControls.append(zoomOut, zoomPercent, zoomIn, fit);
-  navigation.append(breadcrumbs, zoomControls);
+  navigation.append(views, breadcrumbs, limitLabel, zoomControls);
 
   const workspace = make("div", "workspace");
   const map = make("section", "map");
@@ -202,7 +240,10 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
     key.append(keyItem);
   }
   frame.append(mapHeading, stage);
-  map.append(frame, key);
+  const scoreKey = make("div", "map-key score-key");
+  map.append(frame, key, scoreKey);
+  const diagram = make("section", "relationships");
+  diagram.setAttribute("aria-label", "Internal relationships");
 
   const inspector = make("aside", "inspector");
   inspector.setAttribute("aria-label", "Inspector");
@@ -225,7 +266,7 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
   const staticLabel = make("span", "static-label", "Static · Saved files");
   status.append(statusMessage, retry, diagnostics, staticLabel);
 
-  workspace.append(map, inspector);
+  workspace.append(map, diagram, inspector);
   shell.append(header, navigation, workspace, status);
   element.replaceChildren(shell);
 
@@ -236,6 +277,14 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
   let revision = -1;
   let index: NodeIndex | undefined;
   let tree: VisibleTree | undefined;
+  let insights:
+    | {
+        tree: VisibleTree;
+        graph: ReturnType<typeof relationships>;
+        scores: ReturnType<typeof summarize>;
+        limit: number;
+      }
+    | undefined;
   let attributeIndex: number | undefined;
   let scanning = false;
   let failure: string | undefined;
@@ -333,10 +382,11 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
     return Boolean(snapshot && !stale);
   }
 
-  function openSource(node: TreeNode, attribute?: number): void {
+  function openSource(node: TreeNode, attribute?: number, line?: number): void {
     if (!canOpenSource()) return;
     const request: MapMessage = { v: 1, type: "openSource", scope: state.scope, revision, id: node.id };
     if (attribute !== undefined) request.attributeIndex = attribute;
+    if (line !== undefined) request.line = line;
     port.send(request);
   }
 
@@ -424,6 +474,67 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
     }
   }
 
+  function switchMode(mode: Mode): void {
+    state = { ...state, mode };
+    inspectorBody.scrollTop = 0;
+    render();
+    persist();
+    modeButtons[modes.indexOf(mode)].focus();
+  }
+
+  function renderView(): void {
+    const mode = state.mode ?? "Structure";
+    const limit = state.limit ?? defaultLimit;
+    const heat = mode === "Complexity";
+    const graph = mode === "Relationships" && !!tree;
+    shell.dataset.mode = mode;
+    modeButtons.forEach((control, i) => {
+      control.setAttribute("aria-pressed", String(mode === modes[i]));
+      control.disabled = !tree;
+    });
+    map.hidden = zoomControls.hidden = graph;
+    diagram.hidden = !graph;
+    key.hidden = heat;
+    scoreKey.hidden = limitLabel.hidden = !heat;
+    limitInput.value = String(limit);
+    if (!tree || !index || !snapshot) {
+      insights = undefined;
+    } else if (insights?.tree !== tree || insights.limit !== limit) {
+      insights = {
+        tree,
+        limit,
+        graph:
+          insights?.tree === tree
+            ? insights.graph
+            : relationships(index, snapshot.relationships ?? [], state.publicOnly),
+        scores: summarize(tree, limit),
+      };
+      scoreKey.replaceChildren();
+      for (const [band, text] of [
+        ["within", `Within ≤ ${limit}`],
+        ["over", limit === 1 ? "Over · 2" : `Over · ${limit + 1}–${2 * limit}`],
+        ["high", `High > ${2 * limit}`],
+        ["unknown", "Unscored"],
+      ]) {
+        const entry = make("span", "score-key-item", text);
+        entry.dataset.band = band;
+        scoreKey.append(entry);
+      }
+    }
+    if (graph && insights) {
+      renderGraph(
+        diagram,
+        insights.graph,
+        index!.nodes.get(state.selectedId!)!,
+        (node) => target(node),
+        renderInspector,
+      );
+    } else {
+      diagram.replaceChildren();
+      renderMap();
+    }
+  }
+
   function render(): void {
     search.value = state.query;
     search.disabled = !snapshot;
@@ -435,7 +546,7 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
     scopeLabel.title = label;
     renderNavigation();
     renderSearch();
-    renderMap();
+    renderView();
     renderInspector();
     renderStatus();
   }
@@ -499,7 +610,9 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
       searchResults.append(result);
     }
     if (count > SEARCH_LIMIT) {
-      searchResults.append(make("p", "search-count", "Showing the first 50. Enter a qualified name to refine."));
+      searchResults.append(
+        make("p", "search-count", "Showing the first 50. Enter a qualified name to refine."),
+      );
     }
   }
 
@@ -556,6 +669,9 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
     const trailSeparator = make("span", "map-divider");
     trailSeparator.setAttribute("aria-hidden", "true");
     const summary = make("span", "map-summary", amount(tree.definitions.get(focus.id)!, "definition"));
+    if (state.mode === "Complexity" && insights) {
+      summary.textContent = scoreLabel(insights.scores.get(focus.id)!, insights.limit);
+    }
     mapHeading.replaceChildren(context, trailSeparator, summary);
   }
 
@@ -635,7 +751,22 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
       cell.setAttribute("aria-pressed", String(state.selectedId === tile.node.id));
       cell.dataset.collapsed = String(tile.collapsed);
       const count = cell.querySelector(".tile-count")!;
-      count.textContent = tile.collapsed ? `+${tile.children}` : tile.children ? String(tile.children) : "";
+      if (state.mode === "Complexity" && insights) {
+        const summary = insights.scores.get(tile.node.id)!;
+        cell.dataset.band = band(summary.peak, insights.limit);
+        count.textContent = summary.peak === undefined ? "–" : String(summary.peak);
+        const score =
+          summary.peak === undefined
+            ? "Unscored"
+            : tile.node.complexity
+              ? `Score ${summary.peak}`
+              : `Peak ${summary.peak} · ${scoreLabel(summary, insights.limit)}`;
+        cell.title = `${tile.node.qualifiedName} · ${score}`;
+        cell.setAttribute("aria-label", cell.title);
+      } else {
+        delete cell.dataset.band;
+        count.textContent = tile.collapsed ? `+${tile.children}` : tile.children ? String(tile.children) : "";
+      }
     }
     for (const [id, tile] of tiles) {
       if (visible.has(id)) continue;
@@ -720,6 +851,21 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
       summary.append(open);
     }
     inspectorBody.append(summary);
+    if (insights && snapshot) {
+      renderInsights(
+        inspectorBody,
+        selected,
+        tree,
+        graphFilter(diagram),
+        insights.graph,
+        insights.scores.get(selected.id)!,
+        state.mode ?? "Structure",
+        insights.limit,
+        switchMode,
+        (node) => target(node),
+        canOpenSource() ? (node, line) => openSource(node, undefined, line) : undefined,
+      );
+    }
 
     if (selected.signature) {
       const signature = section("Signature");
@@ -787,7 +933,8 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
       const row = make("li");
       const control = button("", `member kind-${node.kind}`);
       control.dataset.memberId = node.id;
-      control.tabIndex = node.id === selected.id || (node === members[0] && !members.includes(selected)) ? 0 : -1;
+      control.tabIndex =
+        node.id === selected.id || (node === members[0] && !members.includes(selected)) ? 0 : -1;
       control.setAttribute("aria-pressed", String(node.id === selected.id));
       control.title = `${KINDS[node.kind]} ${node.qualifiedName}`;
       control.append(

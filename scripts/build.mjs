@@ -31,6 +31,7 @@ const vendor = "dist/python/vendor";
 await mkdir(vendor, { recursive: true });
 const copyOptions = { recursive: true, filter: (path) => !path.endsWith("__pycache__") && !path.endsWith(".pyc") };
 await Promise.all([
+  cp("vendor/complexipy", "dist/complexipy", copyOptions),
   cp("python", "dist/python", copyOptions),
   cp(library, join(vendor, "griffe"), copyOptions),
   cp(license, join(vendor, "LICENSE-griffelib")),
@@ -38,9 +39,9 @@ await Promise.all([
     bundle: true,
     platform: "node",
     target: "node20",
-    external: ["vscode"],
-    entryPoints: ["src/host/extension.ts"],
-    outfile: "dist/extension.js",
+    external: ["vscode", "./complexipy/complexipy_wasm.js"],
+    entryPoints: ["src/host/extension.ts", "src/host/complexityWorker.ts"],
+    outdir: "dist",
   }),
   build({
     bundle: true,

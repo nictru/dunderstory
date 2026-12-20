@@ -128,6 +128,9 @@
           "items": {
             "type": "string"
           }
+        },
+        "complexity": {
+          "$ref": "#/definitions/Complexity"
         }
       }
     },
@@ -192,6 +195,12 @@
         "filesParsed": {
           "type": "integer",
           "minimum": 0
+        },
+        "relationships": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Relationship"
+          }
         }
       }
     },
@@ -465,6 +474,10 @@
             "attributeIndex": {
               "type": "integer",
               "minimum": 0
+            },
+            "line": {
+              "type": "integer",
+              "minimum": 1
             }
           }
         },
@@ -490,6 +503,74 @@
           }
         }
       ]
+    },
+    "Relationship": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "target",
+        "kind",
+        "line"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "import",
+            "inherit",
+            "call",
+            "type",
+            "use"
+          ]
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "Complexity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "score",
+        "lines"
+      ],
+      "properties": {
+        "score": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "line",
+              "points"
+            ],
+            "properties": {
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "points": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
     }
   },
   "$ref": "#/definitions/Snapshot"

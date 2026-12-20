@@ -1,3 +1,4 @@
+import { enrichSnapshot } from "./complexity";
 import { spawn } from "node:child_process";
 import * as path from "node:path";
 import { TextDecoder } from "node:util";
@@ -165,14 +166,15 @@ export async function scanWithPython(
   try {
     const result = await runProcess({
       ...interpreter,
-      args: ["-I", "-S", path.join(extensionPath, "dist", "python", "runner.py")],
+      args: ["-I", "-S", path.join(extensionPath, "dist", "python", "runner.py"), "--with-sources"],
       cwd: extensionPath,
       input: JSON.stringify(request),
       timeout: scanTimeout,
-      outputLimit: responseLimit,
+      // Separate 32 MiB budgets for the snapshot and local, transient complexity input.
+      outputLimit: 2 * responseLimit + 1024,
       signal,
     });
-    return readResponse(result);
+    return await enrichSnapshot(readResponse(result), extensionPath, signal);
   } catch (error) {
     signal.throwIfAborted();
     const message = error instanceof Error ? error.message : String(error);

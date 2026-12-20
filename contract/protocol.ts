@@ -2,11 +2,13 @@ import * as check from "../.build/check.cjs";
 import type { HostMessage, Snapshot, Source } from "../.build/types";
 export type {
   Attribute,
+  Complexity,
   Fatal,
   HostMessage,
   Issue,
   MapMessage,
   Request,
+  Relationship,
   Snapshot,
   Source,
   TreeNode,
@@ -29,7 +31,7 @@ function coherent(snapshot: Snapshot): boolean {
     if (!validRange(node.source) || node.attributes.some((a) => !validRange(a.source))) return false;
     seen.add(node.id);
   }
-  return true;
+  return !snapshot.relationships?.some((edge) => !seen.has(edge.source) || !seen.has(edge.target));
 }
 
 export function isSnapshot(value: unknown): value is Snapshot {

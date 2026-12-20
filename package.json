@@ -2,8 +2,8 @@
   "name": "dunderstory",
   "displayName": "Dunderstory — Python Code Explorer",
   "icon": "dist/icon.png",
-  "description": "Discover the code beneath the canopy. Navigate Python packages, classes and functions in a zoomable treemap powered by Griffe.",
-  "version": "0.1.0",
+  "description": "Explore Python structure, trace dependencies and calls, and find cognitive complexity hotspots with Griffe and Complexipy.",
+  "version": "0.2.0",
   "publisher": "dunderstory",
   "engines": {
     "vscode": "^1.96.0"

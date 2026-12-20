@@ -1,0 +1,375 @@
+.relationships {
+  --relation-incoming: light-dark(#247563, #78c4b2);
+  --relation-outgoing: light-dark(#4c67ab, #95aade);
+  --relation-cycle: var(--vscode-editorWarning-foreground, light-dark(#926018, #e0b56a));
+  container-type: inline-size;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  background: var(--surface);
+  border-radius: 4px;
+}
+
+.vscode-dark .relationships { --relation-incoming: #78c4b2; --relation-outgoing: #95aade; }
+.vscode-light .relationships { --relation-incoming: #247563; --relation-outgoing: #4c67ab; }
+
+.relationship-toolbar {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.relationship-filters {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 3px 4px;
+  scrollbar-width: thin;
+}
+
+.relationship-filter, .relationship-mode {
+  flex: 0 0 auto;
+  min-height: 27px;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.relationship-mode {
+  margin: 3px 4px 3px 0;
+  border-color: var(--line);
+  color: var(--accent);
+  white-space: nowrap;
+}
+.relationship-mode:hover { border-color: var(--accent); background: var(--hover); }
+.relationship-filter:hover { background: var(--hover); color: var(--foreground); }
+.relationship-filter[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--accent);
+}
+
+.relationship-body { display: grid; gap: 12px; padding: 12px; }
+
+.relationship-canvas {
+  --relationship-row: 57px;
+  --relationship-gap: 9px;
+  --relationship-connector: clamp(18px, 5cqw, 39px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(116px, .8fr) minmax(0, 1fr);
+  grid-template-areas: "incoming-heading . outgoing-heading" "incoming selected outgoing" "incoming-more . outgoing-more";
+  grid-template-rows: auto minmax(124px, auto) auto;
+  align-items: center;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background-color: color-mix(in srgb, var(--chrome) 42%, var(--surface));
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--muted) 23%, transparent) 0.65px, transparent .95px);
+  background-size: 16px 16px;
+}
+
+.relationship-incoming, .relationship-heading-incoming { --direction: var(--relation-incoming); }
+.relationship-outgoing, .relationship-heading-outgoing { --direction: var(--relation-outgoing); }
+.relationship-incoming { grid-area: incoming; }
+.relationship-outgoing { grid-area: outgoing; }
+.relationship-heading-incoming { grid-area: incoming-heading; }
+.relationship-heading-outgoing { grid-area: outgoing-heading; }
+
+.relationship-lane-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: 100%;
+  min-height: 23px;
+  margin-bottom: 9px;
+  padding: 2px 7px;
+  border: 1px solid color-mix(in srgb, var(--direction) 34%, var(--line));
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--direction);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.relationship-direction { display: inline-block; width: 12px; height: 8px; background: currentColor; }
+.relationship-lane-count { min-width: 1ch; text-align: end; font-variant-numeric: tabular-nums; }
+
+.relationship-direction, .relationship-incoming .relationship-links::after, .relationship-outgoing .relationship-branch {
+  clip-path: polygon(0 42%, calc(100% - 5px) 42%, calc(100% - 5px) 0, 100% 50%,
+    calc(100% - 5px) 100%, calc(100% - 5px) 58%, 0 58%);
+}
+
+.relationship-links, .relationship-cycles, .relationship-ranked-modules { margin: 0; padding: 0; list-style: none; }
+.relationship-links { position: relative; display: grid; gap: var(--relationship-gap); }
+.relationship-link { position: relative; display: grid; }
+.relationship-incoming .relationship-link { grid-template-columns: minmax(0, 1fr) var(--relationship-connector); }
+.relationship-outgoing .relationship-link { grid-template-columns: var(--relationship-connector) minmax(0, 1fr); }
+.relationship-outgoing .relationship-card { grid-column: 2; }
+
+.relationship-links::before, .relationship-links::after, .relationship-branch {
+  position: absolute;
+  z-index: 0;
+  background: var(--direction);
+  content: "";
+  pointer-events: none;
+}
+
+.relationship-links::before {
+  top: calc(var(--relationship-row) / 2);
+  bottom: calc(var(--relationship-row) / 2);
+  width: 1.5px;
+}
+
+.relationship-incoming .relationship-links::before { right: calc(var(--relationship-connector) / 2); }
+.relationship-outgoing .relationship-links::before { left: calc(var(--relationship-connector) / 2); }
+
+.relationship-incoming .relationship-links::after {
+  top: calc(50% - 4px);
+  right: 0;
+  width: calc(var(--relationship-connector) / 2 + 1px);
+  height: 8px;
+}
+
+.relationship-outgoing .relationship-links::after, .relationship-incoming .relationship-branch {
+  top: calc(50% - .75px);
+  height: 1.5px;
+}
+
+.relationship-outgoing .relationship-links::after { left: 0; width: calc(var(--relationship-connector) / 2 + 1px); }
+.relationship-incoming .relationship-branch { right: calc(var(--relationship-connector) / 2); width: calc(var(--relationship-connector) / 2); }
+
+.relationship-outgoing .relationship-branch {
+  top: calc(50% - 4px);
+  left: calc(var(--relationship-connector) / 2);
+  width: calc(var(--relationship-connector) / 2);
+  height: 8px;
+}
+
+.relationship-card, .relationship-ranked-module {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in srgb, var(--kind) 29%, var(--line));
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--kind) 6%, var(--surface));
+  color: var(--foreground);
+  text-align: left;
+}
+
+.relationship-card { position: relative; z-index: 1; height: var(--relationship-row); }
+.relationship-card:hover, .relationship-ranked-module:hover {
+  z-index: 2;
+  border-color: var(--kind);
+  background: color-mix(in srgb, var(--kind) 13%, var(--surface));
+}
+
+.relationship-names { display: grid; gap: 2px; min-width: 0; }
+.relationship-name, .relationship-detail, .relationship-center-path, .relationship-center-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.relationship-name { font-weight: 650; }
+.relationship-detail, .relationship-center-path { color: var(--muted); font-size: 11px; }
+
+.relationship-center {
+  position: relative;
+  z-index: 1;
+  grid-area: selected;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 13px 11px;
+  border: 1px solid color-mix(in srgb, var(--kind) 69%, var(--line));
+  border-radius: 6px;
+  outline: 3px solid color-mix(in srgb, var(--kind) 12%, transparent);
+  background: color-mix(in srgb, var(--kind) 13%, var(--surface));
+}
+
+.relationship-center:focus-visible, .relationship-overview-title:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.relationship-center-kind {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--kind, var(--muted));
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: capitalize;
+}
+
+.relationship-center-name { margin: 0; font-size: 16px; font-weight: 700; }
+.relationship-lane-empty {
+  margin: 0;
+  padding: 10px 6px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+
+.relationship-more {
+  justify-self: start;
+  min-height: 26px;
+  width: max-content;
+  max-width: 100%;
+  margin-top: 7px;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.relationship-more:hover { border-color: var(--accent); background: var(--hover); }
+.relationship-more[data-relationship-more="incoming"] { grid-area: incoming-more; }
+.relationship-more[data-relationship-more="outgoing"] { grid-area: outgoing-more; }
+.relationship-empty-state { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; }
+.relationship-module-jump { margin: 0; }
+
+.relationship-overview { min-width: 0; display: grid; gap: 12px; }
+.relationship-overview-title { margin: 0; font-size: 16px; font-weight: 700; }
+.relationship-stats {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--chrome) 48%, var(--surface));
+}
+
+.relationship-stat { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 1px; padding: 8px 10px; }
+.relationship-stat + .relationship-stat { border-left: 1px solid var(--line); }
+.relationship-stat dt, .relationship-empty-copy, .relationship-source-note { color: var(--muted); font-size: 11px; }
+.relationship-stat dd { margin: 0; font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.relationship-overview-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; align-items: start; }
+.relationship-overview-columns > :only-child { grid-column: 1 / -1; }
+.relationship-ranking, .relationship-cycle-list { min-width: 0; }
+.relationship-subtitle { margin: 0 0 7px; font-size: 12px; font-weight: 650; }
+.relationship-ranked-modules { display: grid; gap: 5px; }
+.relationship-ranked-module { min-height: 36px; }
+.relationship-ranked-module .relationship-names { flex: 1 1 0; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 6px; }
+.relationship-ranked-module .relationship-detail { text-align: right; font-variant-numeric: tabular-nums; }
+
+.relationship-cycles { display: grid; gap: 5px; }
+.relationship-cycle {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid color-mix(in srgb, var(--relation-cycle) 31%, var(--line));
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--relation-cycle) 5%, var(--surface));
+}
+.relationship-cycle-mark { color: var(--relation-cycle); font-size: 17px; line-height: 1; }
+.relationship-cycle-contents { display: grid; gap: 4px; min-width: 0; }
+.relationship-cycle-size { font-size: 11px; color: var(--muted); }
+.relationship-cycle-members { display: flex; flex-wrap: wrap; gap: 4px; }
+.relationship-cycle-module {
+  min-width: 0;
+  overflow: hidden;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.relationship-cycle-module:hover { border-color: var(--accent); background: var(--hover); }
+.relationship-cycle-module[aria-current] { color: var(--foreground); border-color: var(--relation-cycle); }
+.relationship-empty-copy, .relationship-source-note { margin: 0; }
+.relationship-source-note { padding-top: 3px; }
+
+@container (max-width: 520px) {
+  .relationship-canvas {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "incoming-heading" "incoming" "incoming-more" "selected" "outgoing-heading" "outgoing" "outgoing-more";
+    grid-template-rows: none;
+    padding: 10px 12px;
+  }
+  .relationship-lane-heading { margin-bottom: 5px; }
+  .relationship-links { padding-left: 14px; gap: 5px; }
+  .relationship-incoming .relationship-link, .relationship-outgoing .relationship-link { display: block; }
+  .relationship-card { height: 39px; padding-block: 4px; }
+  .relationship-card .relationship-names { flex: 1; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 7px; }
+  .relationship-card .relationship-detail { max-width: 95px; }
+  .relationship-incoming .relationship-links::before, .relationship-outgoing .relationship-links::before {
+    inset: 0 auto 0 4px;
+    width: 1.5px;
+  }
+  .relationship-incoming .relationship-links::after, .relationship-outgoing .relationship-links::after { display: none; }
+  .relationship-incoming .relationship-branch, .relationship-outgoing .relationship-branch {
+    top: calc(50% - 4px);
+    left: -10px;
+    right: auto;
+    width: 10px;
+    height: 8px;
+  }
+  .relationship-incoming .relationship-branch {
+    clip-path: polygon(100% 42%, 4px 42%, 4px 0, 0 50%, 4px 100%, 4px 58%, 100% 58%);
+  }
+  .relationship-center { margin: 12px 0; padding: 8px 10px; }
+  .relationship-canvas:has(.relationship-incoming .relationship-links) .relationship-center::before,
+  .relationship-canvas:has(.relationship-outgoing .relationship-links) .relationship-center::after {
+    position: absolute;
+    left: 0;
+    width: 9px;
+    height: 10px;
+    clip-path: polygon(42% 0, 58% 0, 58% 50%, 100% 50%, 50% 100%, 0 50%, 42% 50%);
+    content: "";
+  }
+  .relationship-center::before { bottom: 100%; background: var(--relation-incoming); }
+  .relationship-center::after { top: 100%; background: var(--relation-outgoing); }
+  .relationship-lane-empty { padding: 4px 0; text-align: left; }
+  .relationship-overview-columns { grid-template-columns: minmax(0, 1fr); }
+}
+
+@container (max-width: 500px) {
+  .relationship-toolbar:has(.relationship-mode:not([hidden])) { flex-wrap: wrap; gap: 1px; }
+  .relationship-mode { margin: 0 4px 1px; }
+}
+
+@container (max-width: 360px) {
+  .relationship-filters { gap: 2px; }
+  .relationship-filter, .relationship-mode { min-height: 25px; padding-inline: 6px; font-size: 11px; }
+  .relationship-body { padding: 8px; }
+  .relationship-stat { padding-inline: 7px; }
+}
+
+@media (forced-colors: active) {
+  .relationship-direction, .relationship-links::before, .relationship-links::after, .relationship-branch {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .relationship-filter[aria-pressed="true"] { border-color: Highlight; color: Highlight; }
+}

@@ -1,6 +1,8 @@
 import type { MapMessage } from "../../contract/protocol";
 import { mount } from "./mount";
 import "./style.css";
+import "./relationships.css";
+import "./insights.css";
 
 declare function acquireVsCodeApi(): {
   postMessage(message: MapMessage): void;

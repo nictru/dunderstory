@@ -263,7 +263,12 @@ export class ExplorerSession<Folder> implements Disposable {
         input.attributeIndex === undefined ? node?.source : node?.attributes[input.attributeIndex]?.source;
       if (!source) throw new NavigationProblem("This definition has no saved source location.");
 
-      await this.port.openSource(scope.root, source, () => this.isCurrent(scope, snapshot));
+      const { line } = input;
+      if (line !== undefined && (input.attributeIndex !== undefined || line < source.startLine || line > source.endLine)) {
+        throw new NavigationProblem("This line is outside the selected definition.");
+      }
+      const location = line === undefined ? source : { ...source, startLine: line };
+      await this.port.openSource(scope.root, location, () => this.isCurrent(scope, snapshot));
     } catch (error) {
       if (this.scope === scope) {
         this.send({ v: 1, type: "notice", scope: scope.token, message: errorMessage(error) });

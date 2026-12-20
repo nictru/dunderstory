@@ -6,6 +6,8 @@ import { tmpdir, platform, arch } from "node:os";
 import { join, resolve } from "node:path";
 import { isSnapshot } from "../../contract/protocol";
 import { scanWithPython } from "../../src/host/python";
+import { summarize } from "../../src/map/insights";
+import { relationships } from "../../src/map/relationships";
 import { indexSnapshot, layout, visibleTree } from "../../src/map/layout";
 
 test("10,000 definitions including a single tiny sibling stay searchable", async (t) => {
@@ -13,6 +15,8 @@ test("10,000 definitions including a single tiny sibling stay searchable", async
   t.after(() => rm(root, { recursive: true, force: true }));
   for (let i = 0; i < 100; i++) {
     const definitions = Array.from({ length: i === 0 ? 99 : 100 }, (_, n) => `def example_${n}(): return ${n}\n`);
+    const next = `example_${(i + 1) % 100}`;
+    definitions[0] = `import ${next} as neighbor\ndef example_0(): return neighbor.example_0()\n`;
     await writeFile(join(root, `example_${i}.py`), definitions.join(""));
   }
   await writeFile(join(root, "tiny.py"), "def needle(): pass\n");
@@ -28,7 +32,13 @@ test("10,000 definitions including a single tiny sibling stay searchable", async
   const indexed = indexSnapshot(data);
   const visible = visibleTree(indexed, false);
   const tiles = layout(visible, data.rootId, 1440, 900);
+  const graph = relationships(indexed, data.relationships!, false);
+  const summary = summarize(visible, 15).get(data.rootId)!;
   const rendered = performance.now();
+  assert.equal(summary.measured, 10_000);
+  assert.equal(summary.over, 0);
+  assert.equal(data.relationships?.length, 200);
+  assert.deepEqual(graph.cycles.map((group) => group.length), [100]);
   assert.equal(visible.definitions.get(data.rootId), 10000);
   assert.ok(tiles.length > 0);
   const needle = indexed.search.find((record) => record.name === "needle")!.node;

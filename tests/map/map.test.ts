@@ -386,3 +386,36 @@ test("the bundled browser entry mounts through the VS Code port and renders sour
   assert.equal(dom.window.document.querySelector(".doc-text")?.textContent, data.nodes[0].doc);
   assert.equal(dom.window.document.querySelector("img"), null);
 });
+
+test("complexity rolls up peaks, excludes hidden definitions and keeps unmeasured code distinct from zero", () => {
+  const data = structuredClone(shop);
+  const setScore = (id: string, score: number) => {
+    data.nodes.find((node) => node.id === id)!.complexity = { score, lines: [] };
+  };
+  setScore(total, 15);
+  setScore(helper, 31);
+  setScore("shop.pricing.discount", 0);
+  const map = recordingMap();
+  map.reset();
+  map.publish(data);
+  map.by('.views button:nth-child(3)').click();
+  assert.equal(map.tile("shop.orders").dataset.band, "high");
+  assert.equal(map.tile("shop.pricing").dataset.band, "within");
+  assert.equal(map.tile("shop.report").dataset.band, "unknown");
+  assert.match(map.by(".score-summary").textContent!, /1 of 3 above 15 · 1 unscored/);
+  assert.equal(map.by(".ranked-symbol").title, helper);
+  map.by("#public-only").click();
+  assert.equal(map.tile("shop.orders").dataset.band, "within");
+  assert.equal(map.by(".ranked-symbol").title, total);
+  const input = map.by<HTMLInputElement>(".limit-label input");
+  input.value = "10";
+  input.dispatchEvent(new map.window.Event("change"));
+  assert.equal(map.tile("shop.orders").dataset.band, "over");
+  map.by(".ranked-symbol").click();
+  assert.equal(map.selected(), total);
+  setScore(total, 5);
+  map.publish(data, 2);
+  assert.equal(map.state().limit, 10);
+  assert.match(map.by(".score-summary").textContent!, /Within limit of 10/);
+  map.dispose();
+});

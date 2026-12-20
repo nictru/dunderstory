@@ -20,6 +20,7 @@ sys.path.insert(0, str(VENDOR))
 sys.path.insert(0, str(HERE))
 
 import griffe  # noqa: E402
+from relationships import resolve_relationships  # noqa: E402
 
 logging.getLogger("griffe").disabled = True
 
@@ -53,8 +54,7 @@ def identity(path: str, kind: str, chain: list[str]) -> str:
     return json.dumps([path, kind, chain], ensure_ascii=False, separators=(",", ":"))
 
 
-def imports(code: str) -> list[str]:
-    tree = ast.parse(code)
+def imports(code: str, tree: ast.Module) -> list[str]:
     result: list[str] = []
 
     # Control-flow blocks can contain module-scope imports; nested scopes cannot.
@@ -73,7 +73,8 @@ def imports(code: str) -> list[str]:
     return result
 
 
-def scan(root: Path) -> dict[str, Any]:
+def scan(root: Path, sources: dict[str, str] | None = None) -> dict[str, Any]:
+    trees: dict[str, ast.Module] = {}
     root = root.resolve(strict=True)
     if not root.is_dir():
         raise ScanError("root", "The selected path is not a directory.")
@@ -178,7 +179,8 @@ def scan(root: Path) -> dict[str, Any]:
                 return None
             with tokenize.open(path) as stream:
                 code = stream.read()
-            module_imports = imports(code)
+            tree = ast.parse(code)
+            module_imports = imports(code, tree)
             module = griffe.visit(node["name"], path, code, parent=parent)
             node["source"] = {
                 "path": relative,
@@ -189,6 +191,9 @@ def scan(root: Path) -> dict[str, Any]:
             if module.docstring:
                 node["doc"] = module.docstring.value
             project(module, node, relative, node["qualifiedName"].split("."))
+            trees[relative] = tree
+            if sources is not None and len(nodes) > node_count:
+                sources[relative] = code
             files_parsed += 1
             return module
         except SyntaxError as exc:
@@ -301,8 +306,14 @@ def scan(root: Path) -> dict[str, Any]:
         raise ScanError(
             "scan_failed", f"All {files_seen} Python files failed to scan. {detail}"
         )
+    try:
+        relationships = resolve_relationships(nodes, trees)
+    except Exception as exc:
+        relationships = []
+        issue(root, "relationships", f"Relationship analysis failed: {type(exc).__name__}")
     return {
         "v": 1,
+        "relationships": relationships,
         "rootId": nodes[0]["id"],
         "nodes": nodes,
         "issues": issues,
@@ -325,12 +336,24 @@ def main() -> int:
             raise ScanError(
                 "request", "Expected version 1 and an absolute root directory."
             )
-        result = scan(Path(request["root"]))
+        # The host scores the same decoded bytes as Griffe, even during a concurrent save.
+        sources: dict[str, str] | None = {} if "--with-sources" in sys.argv else None
+        result = scan(Path(request["root"]), sources)
         encoded = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
         if len(encoded.encode("utf-8")) + 1 > MAX_RESPONSE:
             raise ScanError(
                 "limit", "Scan output exceeds 32 MiB; select a smaller folder."
             )
+        if sources is not None:
+            payload = json.dumps(sources, ensure_ascii=False, separators=(",", ":"))
+            if len(payload.encode("utf-8")) > MAX_RESPONSE:
+                result["issues"].append({
+                    "code": "complexity",
+                    "message": "Complexity input exceeds 32 MiB. Choose a smaller folder.",
+                })
+                encoded = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+                payload = "{}"
+            encoded = f'{{"snapshot":{encoded},"sources":{payload}}}'
         sys.stdout.write(encoded + "\n")
         return 0
     except Exception as exc:

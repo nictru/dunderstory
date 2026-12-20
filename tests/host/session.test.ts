@@ -274,6 +274,9 @@ test("only saved locations from validated current IDs or attribute indices reach
   panel.emit({ ...intent, scope: "previous" });
   panel.emit({ ...intent, revision: revision + 1 });
   panel.emit({ ...intent, id: "missing" });
+  panel.emit({ ...intent, line: 11 });
+  panel.emit({ ...intent, line: 15 });
+  panel.emit({ ...intent, id: order, attributeIndex: 0, line: 10 });
   panel.emit({ ...intent, id: order, attributeIndex: 900 });
   assert.equal(opened.length, 0);
 

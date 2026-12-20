@@ -7,6 +7,10 @@ for (const file of [
   "extension.js",
   "map.js",
   "map.css",
+  "complexityWorker.js",
+  "complexipy/complexipy_wasm_bg.wasm",
+  "complexipy/complexipy_wasm.js",
+  "python/relationships.py",
   "python/runner.py",
   "python/vendor/griffe/__init__.py",
 ]) {

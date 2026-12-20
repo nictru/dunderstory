@@ -57,3 +57,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Complexipy 9.0.0
+
+The WebAssembly module and Node.js bindings are built from
+[Complexipy 9.0.0](https://github.com/rohaquinlop/complexipy/tree/c8a9cf3080bd0b57632ebf574c0001d49e90234d/crates/complexipy-wasm).
+The package includes the MIT license in `dist/complexipy/LICENSE` and Rust dependency notices in
+`dist/complexipy/NOTICES.txt`, including the Ruff parser and Unicode data.

@@ -1,3 +1,5 @@
+import { Worker } from "node:worker_threads";
+import { once } from "node:events";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -28,6 +30,12 @@ test("the VSIX runs outside the checkout with Python site packages disabled", as
     "dist/map.js",
     "dist/map.css",
     "dist/extension.js",
+    "dist/complexipy/LICENSE",
+    "dist/complexipy/NOTICES.txt",
+    "dist/complexipy/complexipy_wasm.js",
+    "dist/complexipy/complexipy_wasm_bg.wasm",
+    "dist/complexityWorker.js",
+    "dist/python/relationships.py",
     "dist/python/vendor/LICENSE-griffelib",
     "dist/python/vendor/griffe/__init__.py",
   ]) {
@@ -54,6 +62,12 @@ test("the VSIX runs outside the checkout with Python site packages disabled", as
     }),
   );
   assert.equal(data.filesParsed, 4);
+  assert.ok(data.relationships.some((edge) => edge.kind === "call"));
+  const worker = new Worker(join(extension, "dist/complexityWorker.js"), {
+    workerData: { "check.py": "def f(x):\n if x:\n  if x > 2: return True\n" },
+  });
+  const [result] = await once(worker, "message");
+  assert.equal(result.files.get("check.py").get(1).score, 3);
   assert.ok(data.nodes.some((n) => n.kind === "method" && n.name === "total"));
   await assert.rejects(access(join(root, "EXECUTED")), { code: "ENOENT" });
 });
