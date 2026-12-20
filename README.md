@@ -14,9 +14,10 @@
 
 You need desktop VS Code 1.96 or newer, Python 3.11 or newer and a trusted local workspace. The extension bundles [Griffe](https://github.com/mkdocstrings/griffe) and [Complexipy](https://github.com/rohaquinlop/complexipy). It runs locally without importing your project or installing its dependencies.
 
-1. Sign in to GitHub and open the latest [successful CI run on main](https://github.com/nictru/dunderstory/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess). Download the `.vsix` under **Artifacts**, or [build it locally](#build-locally).
-2. In VS Code, open **Extensions → … → Install from VSIX…** and select the downloaded file.
-3. Right-click a Python package or folder in Explorer and choose **Dunderstory: Explore Folder**. The map opens in an editor tab and refreshes when you save.
+1. Open the Extensions view, search for `@id:NicoTrummer.dunderstory` and choose **Install**.
+2. Right-click a Python package or folder in Explorer and choose **Dunderstory: Explore Folder**. The map opens in an editor tab and refreshes when you save.
+
+For a development build, download the VSIX under **Artifacts** in a [successful CI run on main](https://github.com/nictru/dunderstory/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess) while signed in to GitHub, or [build it locally](#build-locally). Choose **Extensions → … → Install from VSIX…** and select the file.
 
 ## Explore a package
 
@@ -95,6 +96,20 @@ This builds the extension, runs the headless checks and writes `dunderstory-<ver
 Pull requests and pushes to `main` run type checks, unit tests, a headless Chrome walkthrough, a 10,000-definition scale test and extracted VSIX checks. Linux covers Python 3.11 and 3.15. macOS and Windows use Python 3.14.
 
 Linux on Python 3.15 also runs VS Code under Xvfb, tests the extension host and installs the VSIX in a disposable profile. The job uploads the tested VSIX for 14 days. Running `npm run verify:desktop` locally opens VS Code windows.
+
+### Publish a release
+
+The [Marketplace release workflow](https://github.com/nictru/dunderstory/actions/workflows/release.yml) publishes only when a stable version tag is pushed. Use `npm version patch --no-git-tag-version` (or `minor` or `major`) to update the extension and npm lockfile. Commit those changes and get them onto `main`. From that commit on an up-to-date local `main`, run
+
+```sh
+tag="v$(node -p 'require("./package.json").version')"
+git tag -a "$tag" -m "Dunderstory $tag"
+git push origin "refs/tags/$tag"
+```
+
+The tag must match `package.json` exactly, for example `v0.3.0` for `0.3.0`. The workflow checks that the commit is on `main`, runs the complete CI matrix and publishes the same VSIX that passed the installed-extension tests. Re-running a successful release skips the existing Marketplace version.
+
+Use **Run workflow** on `main` to test the full build, artifact download and Marketplace authentication without publishing. [Trusted Publishing](https://developer.microsoft.com/blog/trusted-publishing-visual-studio-marketplace/) authorizes `nictru/dunderstory`, workflow `release.yml`, environment `marketplace` under the `NicoTrummer` publisher. Only the final job can request an OIDC token.
 
 ### Implementation notes
 
