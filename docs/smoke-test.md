@@ -10,3 +10,11 @@ Build with `npm run verify`. Run `npm run test:installed` with a desktop session
 6. Explore `src/admin` in the same tab. Break its only file and save. Check that stale source actions are disabled, then repair it and retry. Close the tab and verify editing no longer starts scans.
 
 Record the OS, VS Code and Python versions, VSIX filename and any deviations.
+
+## Remote SSH
+
+1. Connect to a Linux host with Python 3.11+ on PATH. Copy `fixtures/shop-project` to a path that exists only on that host. Open the remote copy as a trusted folder and install the VSIX on the SSH host.
+2. Use the Explorer context menu to explore `src/shop`. Select `Order.total` and check that Relationships lists `discount` as an outgoing call and Complexity shows **Within limit**.
+3. Open source and confirm that the remote `orders.py` opens. Right-click inside `_tiny` and run **Dunderstory: Reveal Current Symbol**. Verify that the map selects `_tiny`.
+4. Break and repair `report.py` from a separate SSH session. Expect a warning followed by exactly **4 files parsed**, with the selection preserved.
+5. Set `dunderstory.pythonPath` to a nonexistent desktop path in User Settings. In Remote Settings, try an absolute path to the host's Python, then an empty string. Refresh after each change and verify that both scans succeed.

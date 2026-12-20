@@ -91,7 +91,7 @@ test("real scanner and session drive the bundled webview without a desktop windo
     /icon\.png/,
   );
   const status = page.locator("#map-status");
-  await status.filter({ hasText: "4 files parsed" }).waitFor();
+  await status.getByText("4 files parsed", { exact: true }).waitFor();
   await page
     .getByRole("button", { name: "Module shop.orders", exact: true })
     .dblclick({ position: { x: 14, y: 12 } });
@@ -132,7 +132,7 @@ test("real scanner and session drive the bundled webview without a desktop windo
   assert.ok(rect && rect.y + rect.height <= 760);
   await writeFile(report, original);
   savedChange();
-  await status.filter({ hasText: "4 files parsed" }).waitFor();
+  await status.getByText("4 files parsed", { exact: true }).waitFor();
   assert.equal(await page.locator(".symbol-name").innerText(), "_tiny");
   const nested = Array.from({ length: 6 }, (_, i) => "    ".repeat(i + 1) + "if x:").join("\n");
   await writeFile(report, "def complicated(x):\n" + nested + "\n" + "    ".repeat(7) + "return x\n");

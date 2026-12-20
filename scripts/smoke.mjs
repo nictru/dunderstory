@@ -44,7 +44,7 @@ try {
   await item.waitFor({ state: "hidden" });
   const map = page.frameLocator("iframe.webview").frameLocator("#active-frame");
   const status = map.locator("#map-status");
-  await status.getByText("4 files parsed").waitFor();
+  await status.getByText("4 files parsed", { exact: true }).waitFor();
   const search = map.locator("#map-search");
   const inspect = map.locator(".inspector-body");
   const tile = (name) => map.locator("[data-node-id]").filter({ hasText: name }).first();
@@ -61,6 +61,11 @@ try {
   await search.press("Enter");
   await inspect.getByText("Calculate the discounted total in cents.").waitFor();
   await page.screenshot({ path: ".build/details.png", scale: "css" });
+  await map.locator(".view-button").filter({ hasText: "Relationships" }).click();
+  await map.locator(".relationship-outgoing button").filter({ hasText: "discount" }).waitFor();
+  await map.locator(".view-button").filter({ hasText: "Complexity" }).click();
+  await map.locator(".score-summary").filter({ hasText: "Within limit" }).waitFor();
+  await map.locator(".view-button").filter({ hasText: "Structure" }).click();
   await map.locator("#open-source").click();
   await page.locator(".tab").filter({ hasText: "orders.py" }).first().waitFor();
   // Move away from total before revealing, to verify a real editor-to-map transition.
@@ -85,7 +90,7 @@ try {
   await status.filter({ hasText: "report.py" }).waitFor();
   await inspect.getByText("Calculate the discounted total in cents.").waitFor();
   await writeFile(report, saved);
-  await status.getByText("4 files parsed").waitFor();
+  await status.getByText("4 files parsed", { exact: true }).waitFor();
   assert.ok(await map.locator("#public-only").isChecked());
   await page.screenshot({ path: ".build/beside.png", scale: "css" });
   console.log("Installed VSIX walkthrough passed.");

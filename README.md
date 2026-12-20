@@ -4,7 +4,7 @@
 
 **Explore Python code visually in VS Code.** Zoom from a package to a method, see who calls it, then jump to the lines that make it hard to follow. All three views share your selection.
 
-[Install](#install) · [Follow a call](#follow-a-call) · [Find complex code](#find-complex-code) · [Build locally](#build-locally)
+[Install](#install) · [Remote workspaces](#remote-workspaces) · [Follow a call](#follow-a-call) · [Find complex code](#find-complex-code) · [Build locally](#build-locally)
 
 ![Dunderstory maps 739 definitions in Griffe. The selected google module shows 23 members, three incoming links and five outgoing links in the inspector.](docs/screenshots/structure.png)
 
@@ -12,12 +12,18 @@
 
 ## Install
 
-You need desktop VS Code 1.96 or newer, Python 3.11 or newer and a trusted local workspace. The extension bundles [Griffe](https://github.com/mkdocstrings/griffe) and [Complexipy](https://github.com/rohaquinlop/complexipy). It runs locally without importing your project or installing its dependencies.
+You need desktop VS Code 1.96 or newer, a trusted workspace and Python 3.11 or newer on the machine hosting the workspace. Dunderstory bundles [Griffe](https://github.com/mkdocstrings/griffe) and [Complexipy](https://github.com/rohaquinlop/complexipy). It scans saved files without importing your project or installing its dependencies.
 
 1. Open the Extensions view, search for `@id:NicoTrummer.dunderstory` and choose **Install**.
 2. Right-click a Python package or folder in Explorer and choose **Dunderstory: Explore Folder**. The map opens in an editor tab and refreshes when you save.
 
 For a development build, download the VSIX under **Artifacts** in a [successful CI run on main](https://github.com/nictru/dunderstory/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess) while signed in to GitHub, or [build it locally](#build-locally). Choose **Extensions → … → Install from VSIX…** and select the file.
+
+### Remote workspaces
+
+Connect with **Remote - SSH**, **WSL** or **Dev Containers** and open your project. In that window, find Dunderstory in Extensions and install it on the remote host if prompted. For SSH, choose **Install in SSH: your-host**. Reload the window if VS Code asks.
+
+The scanner and complexity analysis run on the workspace host. The map opens in your desktop editor. Python 3.11+ must be available on the host. If VS Code inherits a Python path that only exists on your desktop, run **Preferences: Open Remote Settings (JSON)** and set `"dunderstory.pythonPath": ""` to search the remote PATH, or specify an absolute path on the host.
 
 ## Explore a package
 
@@ -65,7 +71,7 @@ Adjust **Limit** to suit your team. Complexipy measures how difficult control fl
 
 - **Structure** includes folders, packages, modules, classes, functions and methods in saved `.py` files. Package initializers belong to their package. Properties and attributes appear in the inspector. Imported aliases, inherited members and runtime-generated definitions have no separate boxes.
 - **Relationships** follow statically resolved references inside the selected folder, including explicit imports, aliases, re-exports and some simple receiver assignments. Each source, target and relationship kind links to its first matching line. Runtime dispatch and ambiguous bindings can leave gaps. Cycles can include local, conditional and type-checking imports, so a cycle alone does not imply a runtime failure.
-- **Complexity** uses Complexipy 9.0.0 in a local WebAssembly worker. It scores functions and methods matched to the map. Module-level scripts, properties represented as attributes and ignored or unmatched definitions have no individual scores.
+- **Complexity** uses Complexipy 9.0.0 in a WebAssembly worker on the workspace host. It scores functions and methods matched to the map. Module-level scripts, properties represented as attributes and ignored or unmatched definitions have no individual scores.
 
 The scanner skips symlinks, virtual environments, VCS and cache directories, `node_modules`, `build` and `dist`. The explorer reuses one tab per window. Closing it clears the view state. There is no persistent index.
 
@@ -73,11 +79,11 @@ The scanner skips symlinks, virtual environments, VCS and cache directories, `no
 
 | Symptom | What to check |
 | --- | --- |
-| Python cannot be found | Set `dunderstory.pythonPath` in User Settings to an absolute Python 3.11+ executable path. Otherwise Dunderstory tries `py -3` on Windows, then `python3` and `python` on PATH. |
+| Python cannot be found | Set `dunderstory.pythonPath` in User Settings or [Remote Settings](#remote-workspaces) to an absolute Python 3.11+ executable path. Otherwise Dunderstory tries `py -3` on Windows, then `python3` and `python` on PATH. |
 | Definitions are missing | Save the file, check **Public only** and open **View issues**. Files with syntax errors, unsupported encodings or sizes above 2 MiB can be skipped. |
 | The map is stale | A failed refresh keeps the last successful view and disables source navigation. Fix the issue and choose **Retry**. |
 | A scan exceeds 30 seconds or the snapshot exceeds 32 MiB | Explore a smaller subfolder. |
-| Commands are unavailable | Use a trusted local folder in desktop VS Code. Remote workspaces and browser editions are unsupported. |
+| Commands are unavailable | Open a trusted folder in desktop VS Code and check that Dunderstory is installed on the workspace host. Virtual filesystems and browser editions are unsupported. |
 
 ## Build locally
 
@@ -113,6 +119,6 @@ Use **Run workflow** on `main` to test the full build, artifact download and Mar
 
 ### Implementation notes
 
-The build generates TypeScript types and validators from the JSON schema. The isolated Python scanner sends decoded source to the local host for scoring. The webview receives a validated snapshot with definitions, links, scores and line contributions.
+The build generates TypeScript types and validators from the JSON schema. The isolated Python scanner passes decoded source to the scoring worker on the same machine. The webview receives a validated snapshot with definitions, links, scores and line contributions.
 
 To regenerate the bundled Complexipy bindings, run `scripts/rebuild-complexipy.sh` with Rust’s `wasm32-unknown-unknown` target and wasm-bindgen-cli 0.2.117 installed. The script checks the upstream commit and builds with its locked dependencies. Update the bundled notices when changing dependency versions.

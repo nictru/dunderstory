@@ -3,7 +3,7 @@
   "displayName": "Dunderstory — Python Code Explorer",
   "icon": "dist/icon.png",
   "description": "Explore Python structure, trace dependencies and calls, and find cognitive complexity hotspots with Griffe and Complexipy.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "NicoTrummer",
   "repository": {
     "type": "git",
@@ -25,7 +25,7 @@
   ],
   "main": "./dist/extension.js",
   "extensionKind": [
-    "ui"
+    "workspace"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -55,14 +55,14 @@
       "explorer/context": [
         {
           "command": "dunderstory.exploreFolder",
-          "when": "explorerResourceIsFolder && resourceScheme == file",
+          "when": "explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote)",
           "group": "navigation@20"
         }
       ],
       "editor/context": [
         {
           "command": "dunderstory.revealCurrentSymbol",
-          "when": "editorLangId == python && resourceScheme == file",
+          "when": "editorLangId == python && (resourceScheme == file || resourceScheme == vscode-remote)",
           "group": "navigation@20"
         }
       ]
@@ -74,7 +74,7 @@
           "type": "string",
           "scope": "machine",
           "default": "",
-          "description": "Absolute path to a Python 3.11 or newer executable. Leave empty to find Python on PATH."
+          "description": "Absolute path to Python 3.11+ on the machine hosting the workspace. For SSH, WSL or containers, configure this in Remote Settings. Leave empty to use that machine’s PATH."
         }
       }
     }

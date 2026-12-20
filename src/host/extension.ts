@@ -16,8 +16,8 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     session,
     vscode.commands.registerCommand(exploreCommand, (uri?: vscode.Uri) => session.exploreFolder(uri)),
-    vscode.commands.registerCommand(revealCommand, () => inLocalWorkspace(() => session.revealCurrentSymbol())),
-    vscode.commands.registerCommand(refreshCommand, () => inLocalWorkspace(() => session.refresh())),
+    vscode.commands.registerCommand(revealCommand, () => inTrustedWorkspace(() => session.revealCurrentSymbol())),
+    vscode.commands.registerCommand(refreshCommand, () => inTrustedWorkspace(() => session.refresh())),
   );
 }
 
@@ -34,7 +34,7 @@ export function createVsCodeSession(
       return { dispose: () => clearTimeout(timeout) };
     },
     scan(root, signal) {
-      requireLocalWorkspace();
+      requireTrustedWorkspace();
       const setting = vscode.workspace.getConfiguration("dunderstory").inspect<string>("pythonPath")?.globalValue ?? "";
       return scanWithPython(root.path, context.extensionPath, setting, signal);
     },
@@ -44,18 +44,15 @@ export function createVsCodeSession(
   });
 }
 
-function requireLocalWorkspace(): void {
+function requireTrustedWorkspace(): void {
   if (!vscode.workspace.isTrusted) {
     throw new NavigationProblem("Dunderstory requires a trusted workspace.");
   }
-  if (vscode.workspace.workspaceFolders?.some(({ uri }) => uri.scheme !== "file")) {
-    throw new NavigationProblem("Dunderstory requires a workspace on the local filesystem.");
-  }
 }
 
-async function inLocalWorkspace(run: () => Promise<void>): Promise<void> {
+async function inTrustedWorkspace(run: () => Promise<void>): Promise<void> {
   try {
-    requireLocalWorkspace();
+    requireTrustedWorkspace();
     await run();
   } catch (error) {
     explain(error instanceof Error ? error.message : String(error));
@@ -63,7 +60,7 @@ async function inLocalWorkspace(run: () => Promise<void>): Promise<void> {
 }
 
 async function chooseFolder(uri?: vscode.Uri): Promise<Root | undefined> {
-  requireLocalWorkspace();
+  requireTrustedWorkspace();
   if (uri === undefined) {
     const choices = await vscode.window.showOpenDialog({
       canSelectFiles: false,
@@ -75,8 +72,13 @@ async function chooseFolder(uri?: vscode.Uri): Promise<Root | undefined> {
     uri = choices?.[0];
   }
   if (uri === undefined) return undefined;
+  // VS Code maps remote resources to file: on the workspace extension host.
+  // Never pass a virtual or client-side URI to Node's filesystem or Python.
+  if (uri?.scheme === "vscode-remote") {
+    throw new NavigationProblem("Install Dunderstory on the remote host and reload the VS Code window.");
+  }
   if (uri?.scheme !== "file" || typeof uri.fsPath !== "string" || !path.isAbsolute(uri.fsPath)) {
-    throw new NavigationProblem("Choose a folder on the local filesystem.");
+    throw new NavigationProblem("Choose a folder on the workspace filesystem. Virtual folders are unsupported.");
   }
 
   try {
@@ -85,7 +87,7 @@ async function chooseFolder(uri?: vscode.Uri): Promise<Root | undefined> {
       return { path: canonical, watchPath: uri.fsPath, label: path.basename(canonical) || canonical };
     }
   } catch {
-    throw new NavigationProblem("Dunderstory could not read this folder. Choose an accessible local folder.");
+    throw new NavigationProblem("Dunderstory could not read this folder. Choose a folder accessible on the workspace host.");
   }
   throw new NavigationProblem("Choose a folder to explore its Python definitions.");
 }
@@ -114,7 +116,7 @@ function watch(root: Root, onChange: () => void): vscode.Disposable {
 }
 
 async function activeLocation(root: Root) {
-  requireLocalWorkspace();
+  requireTrustedWorkspace();
   const editor = vscode.window.activeTextEditor;
   if (!editor || editor.document.uri.scheme !== "file") {
     throw new NavigationProblem("Open a saved Python file in the explored folder before revealing a symbol.");
@@ -157,7 +159,7 @@ async function activeLocation(root: Root) {
 }
 
 async function openSource(root: Root, source: Source, isCurrent: () => boolean): Promise<void> {
-  requireLocalWorkspace();
+  requireTrustedWorkspace();
   const before = await sourceFile(root.path, source.path);
   if (!isCurrent()) return;
   let document: vscode.TextDocument;

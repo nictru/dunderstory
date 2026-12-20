@@ -44,6 +44,13 @@ test("the VSIX runs outside the checkout with Python site packages disabled", as
   const packaged = JSON.parse(await readFile(join(extension, "package.json"), "utf8"));
   assert.equal(packaged.name, "dunderstory");
   assert.equal(packaged.publisher, "NicoTrummer");
+  assert.deepEqual(packaged.extensionKind, ["workspace"]);
+  assert.equal(packaged.capabilities.virtualWorkspaces.supported, false);
+  assert.equal(packaged.capabilities.untrustedWorkspaces.supported, false);
+  assert.equal(packaged.contributes.configuration.properties["dunderstory.pythonPath"].scope, "machine");
+  for (const context of ["explorer/context", "editor/context"]) {
+    assert.match(packaged.contributes.menus[context][0].when, /\(resourceScheme == file \|\| resourceScheme == vscode-remote\)/);
+  }
   assert.match(Buffer.from(archive["extension.vsixmanifest"]).toString("utf8"), /<Identity\b[^>]*\bPublisher="NicoTrummer"/);
   assert.equal(packaged.displayName, "Dunderstory — Python Code Explorer");
   assert.deepEqual(await readFile(join(extension, packaged.icon)), await readFile("assets/icon.png"));

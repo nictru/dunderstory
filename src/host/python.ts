@@ -109,7 +109,7 @@ interface Interpreter {
 
 async function selectInterpreter(setting: string, cwd: string, signal: AbortSignal): Promise<Interpreter> {
   if (setting && !path.isAbsolute(setting)) {
-    throw new Error("Set dunderstory.pythonPath to the absolute path of a Python 3.11+ executable.");
+    throw new Error("Set dunderstory.pythonPath to the absolute path of a Python 3.11+ executable on the workspace host.");
   }
   const launchers = setting
     ? [{ executable: setting, args: [] }]
@@ -149,8 +149,8 @@ async function selectInterpreter(setting: string, cwd: string, signal: AbortSign
   }
   throw new Error(
     setting
-      ? "The executable in dunderstory.pythonPath could not run as Python 3.11+. Correct the setting, then retry."
-      : "Dunderstory needs Python 3.11+. Install it on PATH or set dunderstory.pythonPath to its absolute executable path, then retry.",
+      ? "The executable in dunderstory.pythonPath could not run as Python 3.11+. Set the host’s Python path or an empty string to use PATH. For remote workspaces, use Remote Settings."
+      : "Dunderstory needs Python 3.11+ on the workspace host. Install it on PATH or set dunderstory.pythonPath to its absolute executable path, then retry.",
   );
 }
 
