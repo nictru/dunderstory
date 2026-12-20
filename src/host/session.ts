@@ -1,3 +1,5 @@
+import { isReviewIntent, type ReviewEvent } from "../../contract/review";
+import type { ReviewController } from "./controller";
 import { isMapMessage, isSnapshot, type HostMessage, type Snapshot, type Source } from "../../contract/protocol";
 
 export interface Disposable {
@@ -6,6 +8,7 @@ export interface Disposable {
 
 export interface PanelPort extends Disposable {
   reveal(): void;
+  sendReview?(message: ReviewEvent): void;
   setLabel?(label: string): void;
   send(message: HostMessage): boolean | PromiseLike<boolean>;
   onMessage(listener: (message: unknown) => void): Disposable;
@@ -15,6 +18,8 @@ export interface PanelPort extends Disposable {
 export interface Root {
   path: string;
   watchPath?: string;
+  review?: ReviewController;
+  onDirty?(doc: import("vscode").TextDocument): void;
   label: string;
 }
 
@@ -115,6 +120,7 @@ export class ExplorerSession<Folder> implements Disposable {
           "refresh",
         );
       }
+      scope.root.review?.revealLive();
       scope.pendingReveal = {
         message: { v: 1, type: "reveal", scope: scope.token, revision: snapshot.revision, ...target },
         isSaved: location.isSaved,
@@ -149,7 +155,13 @@ export class ExplorerSession<Folder> implements Disposable {
       ];
     }
 
-    if (this.scope?.root.path === root.path) return;
+    if (this.scope?.root.path === root.path) {
+      if (root.review) {
+        this.scope.root.review?.refocus(root.review.points.repo.focus);
+        this.panel.setLabel?.(root.label);
+      }
+      return;
+    }
     this.stopScope();
     this.panel.setLabel?.(root.label);
     const scope: Scope = { root, token: String(++this.sequence), generation: 0, requested: false };
@@ -162,6 +174,7 @@ export class ExplorerSession<Folder> implements Disposable {
   }
 
   private request(scope: Scope, immediate: boolean): void {
+    scope.root.review?.invalidate();
     const generation = ++scope.generation;
     scope.requested = immediate;
     scope.timer?.dispose();
@@ -205,6 +218,7 @@ export class ExplorerSession<Folder> implements Disposable {
       scope.snapshot = { revision: ++this.revision, data };
       scope.status = undefined;
       this.send({ v: 1, type: "snapshot", scope: scope.token, ...scope.snapshot });
+      this.connect(scope);
     } catch (error) {
       if (this.isLatest(scope, generation)) {
         scope.status = { type: "failure", message: errorMessage(error), stale: Boolean(scope.snapshot) };
@@ -225,7 +239,10 @@ export class ExplorerSession<Folder> implements Disposable {
       throw new NavigationProblem("Dunderstory is scanning this folder. Try again when the scan finishes.");
     }
     if (!scope.snapshot || scope.status?.type === "failure") {
-      throw new NavigationProblem("Dunderstory needs a successful scan before opening or revealing source.", "refresh");
+      throw new NavigationProblem(
+        "Dunderstory needs a successful scan before opening or revealing source.",
+        "refresh",
+      );
     }
     return scope.snapshot;
   }
@@ -234,7 +251,28 @@ export class ExplorerSession<Folder> implements Disposable {
     return this.scope === scope && scope.snapshot === snapshot && !scope.status;
   }
 
+  private connect(scope: Scope) {
+    const snapshot = scope.snapshot;
+    if (!this.panelReady || !snapshot || scope.status) return;
+    scope.root.review?.connect((event) => {
+      if (this.isCurrent(scope, snapshot))
+        this.panel?.sendReview?.({ v: 2, scope: scope.token, revision: snapshot.revision, ...event });
+    });
+  }
+
   private async receive(input: unknown): Promise<void> {
+    if (isReviewIntent(input)) {
+      const scope = this.scope;
+      if (scope && input.scope === scope.token && !scope.status && input.revision === scope.snapshot?.revision) {
+        try {
+          await scope.root.review?.receive(input);
+        } catch (error) {
+          if (scope === this.scope)
+            this.send({ v: 1, scope: scope.token, type: "notice", message: errorMessage(error) });
+        }
+      }
+      return;
+    }
     if (!isMapMessage(input)) return;
     const scope = this.scope;
     if (input.type === "ready") {
@@ -243,6 +281,7 @@ export class ExplorerSession<Folder> implements Disposable {
       this.send({ v: 1, type: "reset", scope: scope.token, label: scope.root.label });
       if (scope.snapshot) this.send({ v: 1, type: "snapshot", scope: scope.token, ...scope.snapshot });
       if (scope.status) this.send({ v: 1, scope: scope.token, ...scope.status });
+      this.connect(scope);
       this.deliverReveal(scope);
       return;
     }
@@ -264,11 +303,19 @@ export class ExplorerSession<Folder> implements Disposable {
       if (!source) throw new NavigationProblem("This definition has no saved source location.");
 
       const { line } = input;
-      if (line !== undefined && (input.attributeIndex !== undefined || line < source.startLine || line > source.endLine)) {
+      if (
+        line !== undefined &&
+        (input.attributeIndex !== undefined || line < source.startLine || line > source.endLine)
+      ) {
         throw new NavigationProblem("This line is outside the selected definition.");
       }
       const location = line === undefined ? source : { ...source, startLine: line };
-      await this.port.openSource(scope.root, location, () => this.isCurrent(scope, snapshot));
+      if (scope.root.review) await scope.root.review.validateSource(location.path);
+      await this.port.openSource(
+        scope.root,
+        location,
+        () => this.isCurrent(scope, snapshot) && !scope.root.review?.historical,
+      );
     } catch (error) {
       if (this.scope === scope) {
         this.send({ v: 1, type: "notice", scope: scope.token, message: errorMessage(error) });
@@ -293,7 +340,8 @@ export class ExplorerSession<Folder> implements Disposable {
         v: 1,
         type: "notice",
         scope: scope.token,
-        message: "The editor changed before Dunderstory could reveal the symbol. Open its saved source and try again.",
+        message:
+          "The editor changed before Dunderstory could reveal the symbol. Open its saved source and try again.",
       });
       return;
     }
@@ -319,6 +367,7 @@ export class ExplorerSession<Folder> implements Disposable {
   private stopScope(): void {
     const scope = this.scope;
     this.scope = undefined;
+    scope?.root.review?.invalidate();
     scope?.timer?.dispose();
     scope?.watcher?.dispose();
     if (scope) {

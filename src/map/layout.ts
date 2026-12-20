@@ -94,7 +94,7 @@ export function visibleTree(index: NodeIndex, publicOnly: boolean) {
 }
 
 export type VisibleTree = ReturnType<typeof visibleTree>;
-export type AreaMetric = "definitions" | "complexity";
+export type AreaMetric = "definitions" | "complexity" | ReadonlyMap<string, number>;
 
 export interface Tile {
   node: TreeNode;
@@ -120,6 +120,10 @@ export function layout(
   if (metric === "definitions") {
     root.sum((node) => tree.ownWeights.get(node.id)!);
   } else {
+    if (typeof metric !== "string")
+      root.eachBefore((n) => {
+        Object.assign(n, { value: metric.get(n.data.id) ?? n.value });
+      });
     // Reserve space for zero and unscored siblings without inflating their parents.
     root.eachBefore((node) => {
       if (node.value === 0) Object.assign(node, { value: 1 });

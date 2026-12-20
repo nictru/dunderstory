@@ -3,7 +3,7 @@ import { realpath, stat } from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import type { Source } from "../../contract/protocol";
-import { scanWithPython } from "./python";
+import { reviewRoot } from "./workspace";
 import { ExplorerSession, NavigationProblem, type PanelPort, type Root } from "./session";
 import { relativeFile, sourceFile, sourceLine } from "./source";
 
@@ -26,7 +26,7 @@ export function createVsCodeSession(
   createPanel: (label: string) => PanelPort = (label) => createWebviewPanel(context, label),
 ): ExplorerSession<vscode.Uri> {
   return new ExplorerSession({
-    chooseFolder,
+    chooseFolder: (uri) => chooseFolder(context, uri),
     createPanel,
     watch,
     schedule(onElapsed, delay) {
@@ -35,8 +35,7 @@ export function createVsCodeSession(
     },
     scan(root, signal) {
       requireTrustedWorkspace();
-      const setting = vscode.workspace.getConfiguration("dunderstory").inspect<string>("pythonPath")?.globalValue ?? "";
-      return scanWithPython(root.path, context.extensionPath, setting, signal);
+      return root.review!.scan(signal);
     },
     activeLocation,
     openSource,
@@ -59,7 +58,7 @@ async function inTrustedWorkspace(run: () => Promise<void>): Promise<void> {
   }
 }
 
-async function chooseFolder(uri?: vscode.Uri): Promise<Root | undefined> {
+async function chooseFolder(context: vscode.ExtensionContext, uri?: vscode.Uri): Promise<Root | undefined> {
   requireTrustedWorkspace();
   if (uri === undefined) {
     const choices = await vscode.window.showOpenDialog({
@@ -84,10 +83,12 @@ async function chooseFolder(uri?: vscode.Uri): Promise<Root | undefined> {
   try {
     const canonical = await realpath(uri.fsPath);
     if ((await stat(canonical)).isDirectory()) {
-      return { path: canonical, watchPath: uri.fsPath, label: path.basename(canonical) || canonical };
+      return reviewRoot(context, uri);
     }
   } catch {
-    throw new NavigationProblem("Dunderstory could not read this folder. Choose a folder accessible on the workspace host.");
+    throw new NavigationProblem(
+      "Dunderstory could not read this folder. Choose a folder accessible on the workspace host.",
+    );
   }
   throw new NavigationProblem("Choose a folder to explore its Python definitions.");
 }
@@ -99,7 +100,40 @@ function watch(root: Root, onChange: () => void): vscode.Disposable {
   const watcher = vscode.workspace.createFileSystemWatcher(
     new vscode.RelativePattern(vscode.Uri.file(watchPath), "**/*.py"),
   );
+  const review = root.review!;
+  const reportWatcher = vscode.workspace.createFileSystemWatcher(
+    new vscode.RelativePattern(vscode.Uri.file(review.points.runtime.workspace), "**/*.json"),
+  );
+  const reportChanged = (uri: vscode.Uri) => {
+    if (path.resolve(review.points.runtime.workspace, review.points.options.coveragePath) === uri.fsPath)
+      onChange();
+  };
+  const gitWatcher = vscode.workspace.createFileSystemWatcher(
+    new vscode.RelativePattern(
+      vscode.Uri.file(watchPath),
+      ".git/{HEAD,index,refs/heads/**,packed-refs,info/exclude}",
+    ),
+  );
   return vscode.Disposable.from(
+    reportWatcher,
+    reportWatcher.onDidChange(reportChanged),
+    reportWatcher.onDidCreate(reportChanged),
+    reportWatcher.onDidDelete(reportChanged),
+    gitWatcher,
+    gitWatcher.onDidChange(onChange),
+    gitWatcher.onDidCreate(onChange),
+    gitWatcher.onDidDelete(onChange),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("dunderstory")) {
+        review.points.runtime.python =
+          vscode.workspace.getConfiguration("dunderstory").inspect<string>("pythonPath")?.globalValue ?? "";
+        onChange();
+      }
+    }),
+    vscode.workspace.onDidChangeTextDocument((e) => root.onDirty?.(e.document)),
+    vscode.window.onDidChangeWindowState((e) => {
+      if (e.focused && review.points.repo.git) onChange();
+    }),
     watcher,
     watcher.onDidChange(onChange),
     watcher.onDidCreate(onChange),
@@ -209,10 +243,15 @@ function explain(message: string, recovery?: "refresh" | "explore"): void {
 
 function createWebviewPanel(context: vscode.ExtensionContext, label: string): PanelPort {
   const assets = vscode.Uri.joinPath(context.extensionUri, "dist");
-  const panel = vscode.window.createWebviewPanel("dunderstory.map", `Dunderstory: ${label}`, vscode.ViewColumn.Active, {
-    enableScripts: true,
-    localResourceRoots: [assets],
-  });
+  const panel = vscode.window.createWebviewPanel(
+    "dunderstory.map",
+    `Dunderstory: ${label}`,
+    vscode.ViewColumn.Active,
+    {
+      enableScripts: true,
+      localResourceRoots: [assets],
+    },
+  );
   panel.iconPath = vscode.Uri.joinPath(assets, "icon.png");
   const { webview } = panel;
   const nonce = randomBytes(16).toString("hex");
@@ -238,6 +277,7 @@ function createWebviewPanel(context: vscode.ExtensionContext, label: string): Pa
       panel.title = `Dunderstory: ${name}`;
     },
     send: (message) => webview.postMessage(message),
+    sendReview: (message) => void webview.postMessage(message),
     onMessage: (listener) => webview.onDidReceiveMessage(listener),
     onDispose: (listener) => panel.onDidDispose(listener),
     dispose: () => panel.dispose(),

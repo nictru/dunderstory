@@ -35,6 +35,8 @@ test("the VSIX runs outside the checkout with Python site packages disabled", as
     "dist/complexipy/complexipy_wasm.js",
     "dist/complexipy/complexipy_wasm_bg.wasm",
     "dist/complexityWorker.js",
+    "dist/qualityWorker.js",
+    "dist/python/facts.py",
     "dist/python/relationships.py",
     "dist/python/vendor/LICENSE-griffelib",
     "dist/python/vendor/griffe/__init__.py",

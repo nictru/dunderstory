@@ -40,7 +40,7 @@ await Promise.all([
     platform: "node",
     target: "node20",
     external: ["vscode", "./complexipy/complexipy_wasm.js"],
-    entryPoints: ["src/host/extension.ts", "src/host/complexityWorker.ts"],
+    entryPoints: ["src/host/extension.ts", "src/host/complexityWorker.ts", "src/host/qualityWorker.ts"],
     outdir: "dist",
   }),
   build({

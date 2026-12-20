@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ast
 import json
+import io
+import struct
 import logging
 import os
 import sys
@@ -73,7 +75,28 @@ def imports(code: str, tree: ast.Module) -> list[str]:
     return result
 
 
-def scan(root: Path, sources: dict[str, str] | None = None) -> dict[str, Any]:
+class VirtualEntry:
+    def __init__(self, path: Path, directory: bool):
+        self.path = str(path)
+        self.name = path.name
+        self.directory = directory
+
+    def is_symlink(self) -> bool:
+        return False
+
+    def is_file(self, follow_symlinks: bool = False) -> bool:
+        return not self.directory
+
+    def is_dir(self, follow_symlinks: bool = False) -> bool:
+        return self.directory
+
+
+def scan(
+    root: Path,
+    sources: dict[str, str] | None = None,
+    files: dict[str, bytes] | None = None,
+    trees_out: dict[str, ast.Module] | None = None,
+) -> dict[str, Any]:
     trees: dict[str, ast.Module] = {}
     root = root.resolve(strict=True)
     if not root.is_dir():
@@ -174,11 +197,16 @@ def scan(root: Path, sources: dict[str, str] | None = None) -> dict[str, Any]:
         node["attributes"] = []
         node_count = len(nodes)
         try:
-            if path.stat().st_size > MAX_FILE:
+            raw = files[relative] if files is not None else None
+            if (len(raw) if raw is not None else path.stat().st_size) > MAX_FILE:
                 issue(path, "limit", "File exceeds the 2 MiB scan limit.")
                 return None
-            with tokenize.open(path) as stream:
-                code = stream.read()
+            if raw is not None:
+                encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
+                code = raw.decode(encoding)
+            else:
+                with tokenize.open(path) as stream:
+                    code = stream.read()
             tree = ast.parse(code)
             module_imports = imports(code, tree)
             module = griffe.visit(node["name"], path, code, parent=parent)
@@ -192,7 +220,9 @@ def scan(root: Path, sources: dict[str, str] | None = None) -> dict[str, Any]:
                 node["doc"] = module.docstring.value
             project(module, node, relative, node["qualifiedName"].split("."))
             trees[relative] = tree
-            if sources is not None and len(nodes) > node_count:
+            if trees_out is not None:
+                trees_out[relative] = tree
+            if sources is not None:
                 sources[relative] = code
             files_parsed += 1
             return module
@@ -220,12 +250,27 @@ def scan(root: Path, sources: dict[str, str] | None = None) -> dict[str, Any]:
         chain: list[str],
     ) -> bool:
         try:
-            entries = sorted(os.scandir(path), key=lambda entry: entry.name)
+            if files is None:
+                entries: Any = sorted(os.scandir(path), key=lambda entry: entry.name)
+            else:
+                rel_dir = (
+                    "" if path == root else path.relative_to(root).as_posix() + "/"
+                )
+                children: dict[str, bool] = {}
+                for filename in files:
+                    if filename.startswith(rel_dir):
+                        remainder = filename[len(rel_dir) :]
+                        name, sep, _ = remainder.partition("/")
+                        children[name] = bool(sep)
+                entries = [
+                    VirtualEntry(path / name, is_dir)
+                    for name, is_dir in sorted(children.items())
+                ]
         except OSError as exc:
             issue(path, "unreadable", str(exc))
             return False
         entries = [entry for entry in entries if not entry.is_symlink()]
-        if (path / "pyvenv.cfg").exists():
+        if files is None and (path / "pyvenv.cfg").exists():
             entries = []
         init = next(
             (
@@ -269,7 +314,9 @@ def scan(root: Path, sources: dict[str, str] | None = None) -> dict[str, Any]:
                 continue
             try:
                 if entry.is_dir(follow_symlinks=False):
-                    if entry.name in SKIP or (child_path / "pyvenv.cfg").exists():
+                    if entry.name in SKIP or (
+                        files is None and (child_path / "pyvenv.cfg").exists()
+                    ):
                         continue
                     directory(child_path, node, current_module, new_chain)
                 elif (
@@ -310,7 +357,9 @@ def scan(root: Path, sources: dict[str, str] | None = None) -> dict[str, Any]:
         relationships = resolve_relationships(nodes, trees)
     except Exception as exc:
         relationships = []
-        issue(root, "relationships", f"Relationship analysis failed: {type(exc).__name__}")
+        issue(
+            root, "relationships", f"Relationship analysis failed: {type(exc).__name__}"
+        )
     return {
         "v": 1,
         "relationships": relationships,
@@ -322,8 +371,96 @@ def scan(root: Path, sources: dict[str, str] | None = None) -> dict[str, Any]:
     }
 
 
+def framed() -> int:
+    stream = sys.stdin.buffer
+    header_size = stream.read(4)
+    if len(header_size) != 4:
+        raise ScanError("request", "Missing frame header.")
+    size = struct.unpack(">I", header_size)[0]
+    if size > 4 * 1024 * 1024:
+        raise ScanError("limit", "Manifest exceeds limit.")
+    header = json.loads(stream.read(size))
+    if (
+        not isinstance(header, dict)
+        or set(header) != {"root", "files"}
+        or not isinstance(header["root"], str)
+        or not Path(header["root"]).is_absolute()
+        or not isinstance(header["files"], list)
+    ):
+        raise ScanError("request", "Invalid manifest.")
+    files: dict[str, bytes] = {}
+    total = 0
+    for entry in header["files"]:
+        if not isinstance(entry, dict) or set(entry) != {"path", "size"}:
+            raise ScanError("request", "Invalid file entry.")
+        name, length = entry["path"], entry["size"]
+        if (
+            not isinstance(name, str)
+            or not name.endswith(".py")
+            or "\\" in name
+            or any(part in ("", ".", "..") or part in SKIP for part in name.split("/"))
+            or name in files
+            or type(length) is not int
+            or length < 0
+            or length > MAX_FILE
+        ):
+            raise ScanError("request", "Invalid file entry.")
+        total += length
+        if total > MAX_RESPONSE:
+            raise ScanError("limit", "Input exceeds 32 MiB.")
+        data = stream.read(length)
+        if len(data) != length:
+            raise ScanError("request", "Incomplete file frame.")
+        files[name] = data
+    if stream.read(1):
+        raise ScanError("request", "Trailing input.")
+    sources: dict[str, str] = {}
+    trees: dict[str, ast.Module] = {}
+    result = scan(Path(header["root"]), sources, files, trees)
+    from facts import extract_facts
+
+    facts: dict[str, dict[str, Any]] = {}
+    nodes_by_path: dict[str, list[dict[str, Any]]] = {}
+    for node in result["nodes"]:
+        source_path = node.get("source", {}).get("path")
+        if source_path:
+            nodes_by_path.setdefault(source_path, []).append(node)
+    for relative, tree in trees.items():
+        try:
+            file_nodes = nodes_by_path.get(relative, [])
+            facts.update(
+                extract_facts(
+                    file_nodes, {relative: tree}, {relative: sources[relative]}
+                )
+            )
+        except Exception:
+            result["issues"].append(
+                {
+                    "path": relative,
+                    "code": "facts",
+                    "message": "Static facts could not be extracted for this file.",
+                }
+            )
+    payload = json.dumps(
+        {
+            "snapshot": result,
+            "sources": sources,
+            "facts": facts,
+            "grammar": f"{sys.version_info.major}.{sys.version_info.minor}",
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    if len(payload.encode("utf-8")) > 2 * MAX_RESPONSE:
+        raise ScanError("limit", "Output exceeds limit.")
+    sys.stdout.write(payload + "\n")
+    return 0
+
+
 def main() -> int:
     try:
+        if "--framed" in sys.argv:
+            return framed()
         request = json.load(sys.stdin)
         if (
             not isinstance(request, dict)
@@ -347,10 +484,12 @@ def main() -> int:
         if sources is not None:
             payload = json.dumps(sources, ensure_ascii=False, separators=(",", ":"))
             if len(payload.encode("utf-8")) > MAX_RESPONSE:
-                result["issues"].append({
-                    "code": "complexity",
-                    "message": "Complexity input exceeds 32 MiB. Choose a smaller folder.",
-                })
+                result["issues"].append(
+                    {
+                        "code": "complexity",
+                        "message": "Complexity input exceeds 32 MiB. Choose a smaller folder.",
+                    }
+                )
                 encoded = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
                 payload = "{}"
             encoded = f'{{"snapshot":{encoded},"sources":{payload}}}'

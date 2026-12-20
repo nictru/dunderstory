@@ -8,6 +8,8 @@ for (const file of [
   "map.js",
   "map.css",
   "complexityWorker.js",
+  "qualityWorker.js",
+  "python/facts.py",
   "complexipy/complexipy_wasm_bg.wasm",
   "complexipy/complexipy_wasm.js",
   "python/relationships.py",

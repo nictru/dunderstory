@@ -1,3 +1,4 @@
+import type { ReviewEvent } from "../../contract/review";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
@@ -25,7 +26,9 @@ export async function run() {
   assert.ok(extension);
   await vscode.commands.executeCommand("dunderstory.exploreFolder", shop);
   const tabs = () =>
-    vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter((tab) => tab.label.startsWith("Dunderstory:"));
+    vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .filter((tab) => tab.label.startsWith("Dunderstory:"));
   await until(() => tabs().some((tab) => tab.label === "Dunderstory: shop"), "real webview tab");
   await vscode.commands.executeCommand("dunderstory.refresh");
   await vscode.commands.executeCommand("dunderstory.exploreFolder", admin);
@@ -35,12 +38,16 @@ export async function run() {
 
   // Replace only the panel to observe messages while using real VS Code editors and watchers.
   const messages: HostMessage[] = [];
+  const reviews: ReviewEvent[] = [];
   const input = new vscode.EventEmitter<unknown>();
   const close = new vscode.EventEmitter<void>();
   const panel: PanelPort = {
     reveal() {},
     onMessage: input.event,
     onDispose: close.event,
+    sendReview(message) {
+      reviews.push(message);
+    },
     send(message) {
       messages.push(message);
       return true;
@@ -67,14 +74,19 @@ export async function run() {
     await session.exploreFolder(shop);
     input.fire({ v: 1, type: "ready" });
     const first = await nextSnapshot(() => true);
-    assert.equal(first.data.filesParsed, 4);
-    assert.ok(!first.data.nodes.some((node) => node.name === "Admin"));
-    const target = first.data.nodes.find((n) => n.qualifiedName === "shop.orders.Order.total")!;
+    assert.equal(first.data.filesParsed, 5);
+    const initial = await until(() => reviews.find((m) => m.type === "view"), "initial quality review");
+    assert.ok(initial.type === "view" && initial.view.focus === "src/shop");
+    assert.ok(initial.view.mode === "Health");
+    assert.ok(first.data.nodes.some((node) => node.name === "Admin"));
+    const target = first.data.nodes.find((n) => n.qualifiedName.endsWith("shop.orders.Order.total"))!;
     assert.equal(target.complexity?.score, 0, "Complexipy runs in the VS Code extension host");
-    const discount = first.data.nodes.find((n) => n.qualifiedName === "shop.pricing.discount")!;
-    assert.ok(first.data.relationships?.some(
-      (edge) => edge.source === target.id && edge.target === discount.id && edge.kind === "call",
-    ));
+    const discount = first.data.nodes.find((n) => n.qualifiedName.endsWith("shop.pricing.discount"))!;
+    assert.ok(
+      first.data.relationships?.some(
+        (edge) => edge.source === target.id && edge.target === discount.id && edge.kind === "call",
+      ),
+    );
     input.fire({ v: 1, type: "openSource", scope: first.scope, revision: first.revision, id: target.id });
     await until(() => {
       const editor = vscode.window.activeTextEditor;
@@ -85,12 +97,30 @@ export async function run() {
     const report = vscode.Uri.joinPath(shop, "report.py").fsPath;
     const original = await readFile(report);
     await writeFile(report, "def broken(:\n");
-    const partial = await nextSnapshot((m) => m.data.issues.some((i) => i.path === "report.py"));
-    assert.equal(partial.data.filesParsed, 3);
+    const partial = await nextSnapshot((m) => m.data.issues.some((i) => i.path === "src/shop/report.py"));
+    assert.equal(partial.data.filesParsed, 4);
     await writeFile(report, original);
-    await nextSnapshot((m) => m.revision > partial.revision && m.data.filesParsed === 4 && !m.data.issues.length);
+    await nextSnapshot((m) => m.revision > partial.revision && m.data.filesParsed === 5 && !m.data.issues.length);
+    const diagnostics = () =>
+      vscode.languages.getDiagnostics(vscode.Uri.file(report)).filter((d) => d.source === "Dunderstory");
+    const settings = vscode.workspace.getConfiguration("dunderstory.quality", project);
+    assert.equal(diagnostics().length, 0);
+    await settings.update("problems.enabled", true, vscode.ConfigurationTarget.Workspace);
+    await settings.update("thresholds", { cognitive: [1, 2] }, vscode.ConfigurationTarget.Workspace);
+    await writeFile(
+      report,
+      "def price(amount):\n    if amount:\n        if amount > 1:\n            return amount\n    return 0\n",
+    );
+    await until(() => diagnostics().length > 0 || undefined, "confirmed Problems warning");
+    await settings.update("problems.enabled", false, vscode.ConfigurationTarget.Workspace);
+    await until(() => diagnostics().length === 0 || undefined, "Problems opt-out clears diagnostics");
+    await writeFile(report, original);
+    await nextSnapshot((m) => m.data.nodes.some((n) => n.name === "report" && n.kind === "function"));
     await session.exploreFolder(admin);
-    await nextSnapshot((m) => m.scope !== first.scope && m.data.nodes.some((n) => n.name === "Admin"));
+    await until(
+      () => reviews.find((m) => m.type === "view" && m.scope === first.scope && m.view.focus === "src/admin"),
+      "same repository refocus",
+    );
     assert.ok(messages.every(isHostMessage));
     close.fire();
     const count = messages.length;

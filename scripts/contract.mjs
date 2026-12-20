@@ -20,3 +20,19 @@ await writeFile(
   ".build/check.d.cts",
   names.map((name) => `export function ${name}(input: unknown): input is import('./types').${name};`).join("\n"),
 );
+
+const review = JSON.parse(await readFile("contract/v2.schema.json", "utf8"));
+const intent = review.definitions.ReviewIntent;
+const facts = review.definitions.Facts;
+await writeFile(
+  ".build/intent.d.ts",
+  (await compile(intent, "ReviewIntent")) + (await compile(facts, "Facts", { bannerComment: "" })),
+);
+const validator = new Ajv({ code: { source: true }, strict: true });
+validator.addSchema(intent, "ReviewIntent");
+validator.addSchema(facts, "Facts");
+await writeFile(".build/intent.cjs", standalone(validator));
+await writeFile(
+  ".build/intent.d.cts",
+  "export function ReviewIntent(input: unknown): input is import('./intent').ReviewIntent;\nexport function Facts(input:unknown):input is import('./intent').Facts;\n",
+);

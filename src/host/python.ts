@@ -2,7 +2,9 @@ import { enrichSnapshot } from "./complexity";
 import { spawn } from "node:child_process";
 import * as path from "node:path";
 import { TextDecoder } from "node:util";
-import { isFatal, type Request } from "../../contract/protocol";
+import { isFatal, isSnapshot, type Snapshot, type Request } from "../../contract/protocol";
+
+import { isFacts, type Facts } from "../../contract/quality";
 
 const scanTimeout = 30_000;
 const responseLimit = 32 * 1024 * 1024;
@@ -11,7 +13,7 @@ interface ProcessOptions {
   executable: string;
   args: string[];
   cwd: string;
-  input: string;
+  input: string | Buffer;
   timeout: number;
   outputLimit: number;
   signal: AbortSignal;
@@ -64,7 +66,9 @@ export function runProcess(options: ProcessOptions): Promise<ProcessResult> {
       if (failure) return;
       outputSize += chunk.length;
       if (outputSize > options.outputLimit) {
-        stop(new Error("Python exceeded the Dunderstory response size limit. Choose a smaller folder and try again."));
+        stop(
+          new Error("Python exceeded the Dunderstory response size limit. Choose a smaller folder and try again."),
+        );
       } else {
         output.push(chunk);
       }
@@ -95,7 +99,9 @@ export function runProcess(options: ProcessOptions): Promise<ProcessResult> {
           stderr: Buffer.concat(diagnostics).toString("utf8").trim(),
         });
       } catch {
-        reject(new Error("Python returned invalid UTF-8. Verify the Dunderstory extension installation and retry."));
+        reject(
+          new Error("Python returned invalid UTF-8. Verify the Dunderstory extension installation and retry."),
+        );
       }
     });
     child.stdin.end(options.input);
@@ -109,7 +115,9 @@ interface Interpreter {
 
 async function selectInterpreter(setting: string, cwd: string, signal: AbortSignal): Promise<Interpreter> {
   if (setting && !path.isAbsolute(setting)) {
-    throw new Error("Set dunderstory.pythonPath to the absolute path of a Python 3.11+ executable on the workspace host.");
+    throw new Error(
+      "Set dunderstory.pythonPath to the absolute path of a Python 3.11+ executable on the workspace host.",
+    );
   }
   const launchers = setting
     ? [{ executable: setting, args: [] }]
@@ -195,4 +203,79 @@ export function readResponse(result: ProcessResult): unknown {
     throw new Error("The Dunderstory runner failed. Verify the extension installation and retry.");
   }
   return data;
+}
+
+export async function analyzeFiles(
+  root: string,
+  files: Map<string, Buffer>,
+  extensionPath: string,
+  setting: string,
+  signal: AbortSignal,
+): Promise<{ snapshot: Snapshot; facts: Record<string, Facts>; grammar: string }> {
+  if (!path.isAbsolute(root)) throw new Error("Analysis root must be absolute.");
+  let total = 0;
+  const ordered = [...files.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const skipped = new Set([
+    ".git",
+    ".hg",
+    ".svn",
+    ".venv",
+    "venv",
+    "env",
+    "__pycache__",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".tox",
+    ".nox",
+    "node_modules",
+    "build",
+    "dist",
+  ]);
+  for (const [name, bytes] of ordered) {
+    if (
+      !Buffer.isBuffer(bytes) ||
+      !name.endsWith(".py") ||
+      name.includes("\\") ||
+      name.split("/").some((p) => !p || p === "." || p === ".." || skipped.has(p)) ||
+      bytes.length > 2 * 1024 * 1024
+    )
+      throw new Error("Invalid admitted Python file.");
+    total += bytes.length;
+  }
+  if (total > responseLimit) throw new Error("Analysis input exceeds 32 MiB.");
+  const manifest = Buffer.from(
+    JSON.stringify({ root, files: ordered.map(([name, bytes]) => ({ path: name, size: bytes.length })) }),
+  );
+  if (manifest.length > 4 * 1024 * 1024) throw new Error("Analysis manifest exceeds limit.");
+  const prefix = Buffer.alloc(4);
+  prefix.writeUInt32BE(manifest.length);
+  const interpreter = await selectInterpreter(setting, extensionPath, signal);
+  const response = await runProcess({
+    executable: interpreter.executable,
+    args: ["-I", "-S", path.join(extensionPath, "dist", "python", "runner.py"), "--framed"],
+    cwd: extensionPath,
+    input: Buffer.concat([prefix, manifest, ...ordered.map(([, bytes]) => bytes)]),
+    timeout: scanTimeout,
+    outputLimit: 2 * responseLimit + 1024,
+    signal,
+  });
+  const data = readResponse(response);
+  if (!data || typeof data !== "object") throw new Error("Invalid analysis response.");
+  const value = data as Record<string, unknown>;
+  if (
+    !isSnapshot(value.snapshot) ||
+    typeof value.grammar !== "string" ||
+    !/^3\.\d+$/.test(value.grammar) ||
+    !value.facts ||
+    typeof value.facts !== "object" ||
+    Array.isArray(value.facts)
+  )
+    throw new Error("Invalid analysis response.");
+  const ids = new Set(value.snapshot.nodes.map((node) => node.id));
+  const facts = value.facts as Record<string, unknown>;
+  for (const [id, raw] of Object.entries(facts)) {
+    if (!ids.has(id) || !isFacts(raw)) throw Error("Invalid analysis facts.");
+  }
+  const snapshot = await enrichSnapshot(data, extensionPath, signal);
+  return { snapshot, facts: facts as Record<string, Facts>, grammar: value.grammar };
 }

@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/nictru/dunderstory/actions/workflows/ci.yml/badge.svg)](https://github.com/nictru/dunderstory/actions/workflows/ci.yml)
 
-**Explore Python code visually in VS Code.** Zoom from a package to a method, see who calls it, then jump to the lines that make it hard to follow. All three views share your selection.
+**Explore Python code visually in VS Code.** Zoom from a package to a method, see who calls it, then jump to the lines that make it hard to follow. Review saved changes against Git or a named checkpoint while keeping your selection across views.
 
-[Install](#install) · [Remote workspaces](#remote-workspaces) · [Follow a call](#follow-a-call) · [Find complex code](#find-complex-code) · [Build locally](#build-locally)
+[Install](#install) · [Review changes](#review-changes) · [Remote workspaces](#remote-workspaces) · [Follow a call](#follow-a-call) · [Find complex code](#find-complex-code) · [Build locally](#build-locally)
 
 ![Dunderstory maps 739 definitions in Griffe. The selected google module shows 23 members, three incoming links and five outgoing links in the inspector.](docs/screenshots/structure.png)
 
@@ -18,6 +18,16 @@ You need desktop VS Code 1.96 or newer, a trusted workspace and Python 3.11 or n
 2. Right-click a Python package or folder in Explorer and choose **Dunderstory: Explore Folder**. The map opens in an editor tab and refreshes when you save.
 
 For a development build, download the VSIX under **Artifacts** in a [successful CI run on main](https://github.com/nictru/dunderstory/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess) while signed in to GitHub, or [build it locally](#build-locally). Choose **Extensions → … → Install from VSIX…** and select the file.
+
+## Review changes
+
+Choose **Save checkpoint** before a task to capture existing edits. Save your changes and switch from **Health** to **Changes** to see regressions, improvements and review candidates. The baseline defaults to HEAD when available. Choose your checkpoint, another commit or a branch’s common ancestor to change it.
+
+- Use **Findings** to inspect a result and its evidence. Open **Impact** to follow direct and indirect dependents. **Architecture** groups dependencies by directory or configured layers.
+- Choose a metric to explore the map, from complexity and coupling to duplicated lines, Git churn and imported coverage. Open **Timeline** to inspect historical maps without changing the checkout.
+- Choose **Report** for a repository summary or **Copy evidence** for a source-free Markdown brief about the current selection. Dunderstory runs static analysis locally. There are no model calls or automated code changes.
+
+The [quality review guide](docs/quality-review.md) explains the calculations, uncertainty, settings, storage controls and opt-in Problems integration.
 
 ### Remote workspaces
 
@@ -72,10 +82,10 @@ Adjust **Limit** to suit your team. Complexipy measures how difficult control fl
 ## What the map covers
 
 - **Structure** includes folders, packages, modules, classes, functions and methods in saved `.py` files. Package initializers belong to their package. Properties and attributes appear in the inspector. Imported aliases, inherited members and runtime-generated definitions have no separate boxes.
-- **Relationships** follow statically resolved references inside the selected folder, including explicit imports, aliases, re-exports and some simple receiver assignments. Each source, target and relationship kind links to its first matching line. Runtime dispatch and ambiguous bindings can leave gaps. Cycles can include local, conditional and type-checking imports, so a cycle alone does not imply a runtime failure.
+- **Relationships** follow statically resolved references within the analysis root, including explicit imports, aliases, re-exports and some simple receiver assignments. Each source, target and relationship kind links to its first matching line. Runtime dispatch and ambiguous bindings can leave gaps. Cycles can include local, conditional and type-checking imports, so a cycle alone does not imply a runtime failure.
 - **Complexity** uses Complexipy 9.0.0 in a WebAssembly worker on the workspace host. It scores functions and methods matched to the map. Module-level scripts, properties represented as attributes and ignored or unmatched definitions have no individual scores.
 
-The scanner skips symlinks, virtual environments, VCS and cache directories, `node_modules`, `build` and `dist`. The explorer reuses one tab per window. Closing it clears the view state. There is no persistent index.
+The scanner skips symlinks, virtual environments, VCS and cache directories, `node_modules`, `build` and `dist`. The explorer reuses one tab per window. Closing it clears the view state. The selected folder sets the initial focus. Dunderstory analyzes its enclosing Git repository within the trusted workspace folder, or the workspace folder itself without Git. Named checkpoints and a bounded Git cache retain source-free measurements on the workspace host. Clear them with **More… → Manage local data**.
 
 ## Troubleshooting
 
@@ -84,7 +94,7 @@ The scanner skips symlinks, virtual environments, VCS and cache directories, `no
 | Python cannot be found | Set `dunderstory.pythonPath` in User Settings or [Remote Settings](#remote-workspaces) to an absolute Python 3.11+ executable path. Otherwise Dunderstory tries `py -3` on Windows, then `python3` and `python` on PATH. |
 | Definitions are missing | Save the file, check **Public only** and open **View issues**. Files with syntax errors, unsupported encodings or sizes above 2 MiB can be skipped. |
 | The map is stale | A failed refresh keeps the last successful view and disables source navigation. Fix the issue and choose **Retry**. |
-| A scan exceeds 30 seconds or the snapshot exceeds 32 MiB | Explore a smaller subfolder. |
+| A scan exceeds 30 seconds or the snapshot exceeds 32 MiB | Set `dunderstory.quality.exclude` or open a smaller workspace. |
 | Commands are unavailable | Open a trusted folder in desktop VS Code and check that Dunderstory is installed on the workspace host. Virtual filesystems and browser editions are unsupported. |
 
 ## Build locally

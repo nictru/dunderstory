@@ -1,3 +1,6 @@
+import { createReview } from "./review";
+import { isReviewEvent, type ReviewIntent } from "../../contract/review";
+import { isSnapshot } from "../../contract/protocol";
 import { band, defaultLimit, modes, renderInsights, scoreLabel, summarize, type Mode } from "./insights";
 import { documentation, docPreview } from "./documentation";
 import { graphFilter, relationships, renderGraph } from "./relationships";
@@ -8,6 +11,7 @@ import type { AreaMetric, NodeIndex, Tile, VisibleTree } from "./layout";
 
 export interface MapPort {
   send(message: MapMessage): void;
+  review?(message: ReviewIntent): void;
   receive(handler: (message: unknown) => void): { dispose(): void };
   getState(): unknown;
   setState(state: ViewState): void;
@@ -74,7 +78,7 @@ function readState(value: unknown): ViewState | undefined {
     },
     query: typeof saved.query === "string" ? saved.query : "",
     publicOnly: saved.publicOnly === true,
-    mode: modes.find((mode) => saved.mode === mode),
+    mode: saved.mode === "Architecture" ? "Architecture" : modes.find((mode) => saved.mode === mode),
     limit: clamp(Math.round(finite(saved.limit, defaultLimit)), 1, 999),
   };
 }
@@ -198,6 +202,7 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
   listen(limitInput, "change", () => {
     const limit = Math.round(limitInput.valueAsNumber);
     state.limit = Number.isFinite(limit) ? clamp(limit, 1, 999) : defaultLimit;
+    if (review.view) postReview({ action: "limit", value: state.limit });
     render();
     persist();
   });
@@ -267,14 +272,37 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
   const staticLabel = make("span", "static-label", "Static · Saved files");
   status.append(statusMessage, retry, diagnostics, staticLabel);
 
-  workspace.append(map, diagram, inspector);
-  shell.append(header, navigation, workspace, status);
+  function postReview(input: Omit<ReviewIntent, "type" | "scope" | "revision" | "v">) {
+    port.review?.({ v: 2, type: "review", scope: state.scope, revision, pair: review.view?.pair, ...input });
+  }
+  const review = createReview(
+    doc,
+    postReview,
+    (id) => {
+      const n = index?.nodes.get(id);
+      if (n) target(n);
+    },
+    (metric) => {
+      review.setMetric(metric);
+      switchMode("Complexity");
+    },
+  );
+  const architectureButton = button("Architecture", "view-button");
+  architectureButton.hidden = true;
+  listen(architectureButton, "click", () => switchMode("Architecture"));
+  views.append(architectureButton);
+  workspace.append(review.rail, map, diagram, review.arch, inspector);
+  shell.append(header, review.bar, navigation, workspace, status);
   element.replaceChildren(shell);
 
   let saved = readState(port.getState());
   let state = freshState("");
   let label = "";
   let snapshot: Snapshot | undefined;
+  let liveSnapshot: Snapshot | undefined;
+  let liveState: ViewState | undefined;
+  let comparisonWeights: Map<string, number> | undefined;
+  let pendingSelection: { selected?: string; focus?: string } | undefined;
   let revision = -1;
   let index: NodeIndex | undefined;
   let tree: VisibleTree | undefined;
@@ -345,6 +373,7 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
   ): void {
     const searchHadFocus = doc.activeElement === search || searchResults.contains(doc.activeElement);
     if (focus !== state.focusedId) state = { ...state, viewport: { ...FIT } };
+    pendingSelection = undefined;
     updateIds(focus, node.id);
     if (bringIntoView) centerOn(node.id);
     attributeIndex = attribute;
@@ -383,7 +412,7 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
   }
 
   function canOpenSource(): boolean {
-    return Boolean(snapshot && !stale);
+    return Boolean(snapshot && !stale && !review.view?.historical);
   }
 
   function openSource(node: TreeNode, attribute?: number, line?: number): void {
@@ -399,6 +428,66 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
   }
 
   function receive(message: unknown): void {
+    if (isReviewEvent(message)) {
+      if (message.scope !== state.scope || message.revision !== revision || !index || !liveSnapshot || stale)
+        return;
+      if (message.type === "view") {
+        const { historical, focus, thresholds, changes, values } = message.view;
+        comparisonWeights = changes
+          ? new Map(
+              Object.entries(values).map(([id, v]) => [
+                id,
+                Math.max(v.total ?? 0, changes.before?.[id]?.total ?? 0),
+              ]),
+            )
+          : undefined;
+        if (historical && !isSnapshot(historical)) return;
+        if (historical && !liveState) liveState = state;
+        if (!historical && liveState) {
+          state = liveState;
+          liveState = undefined;
+        }
+        const active = historical ?? liveSnapshot;
+        if (active !== snapshot) {
+          snapshot = active;
+          previews.clear();
+          index = indexSnapshot(active);
+          tree = visibleTree(index, state.publicOnly);
+          reconcile();
+        }
+        if (focus !== undefined) {
+          let n = index.root;
+          for (const part of focus.split("/").filter(Boolean)) {
+            const child = index.children.get(n.id)?.find((c) => c.name === part && isStructural(c));
+            if (!child) {
+              notice = "The chosen folder has no included Python definitions.";
+              break;
+            }
+            n = child;
+          }
+          if (!state.publicOnly || index.publicIds.has(n.id)) updateIds(n.id, n.id);
+          state.viewport = { ...FIT };
+        }
+        if (changes && pendingSelection) {
+          const moved = (id?: string) =>
+            changes.matches.find((m) => m.method === "move" && m.before === id)?.after;
+          const next = moved(pendingSelection.selected);
+          const nextFocus = moved(pendingSelection.focus);
+          if (next && tree?.subtrees.has(next))
+            updateIds(nextFocus ?? index.nodes.get(next)?.parentId ?? index.root.id, next);
+          pendingSelection = undefined;
+        }
+        state.limit = thresholds.cognitive?.[0] ?? defaultLimit;
+        shell.classList.add("has-review");
+        architectureButton.hidden = false;
+      }
+      review.accept(message, index.nodes);
+      if (message.type === "view") {
+        render();
+        persist();
+      }
+      return;
+    }
     if (!isHostMessage(message)) return;
     if (message.type === "reset") {
       if (message.scope !== state.scope) {
@@ -407,6 +496,10 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
         index = undefined;
         tree = undefined;
         snapshot = undefined;
+        liveSnapshot = liveState = pendingSelection = comparisonWeights = undefined;
+        review.reset();
+        architectureButton.hidden = true;
+        shell.classList.remove("has-review");
         previews.clear();
         revision = -1;
         attributeIndex = undefined;
@@ -455,7 +548,13 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
         const attributeName =
           attributeIndex === undefined ? undefined : selected?.attributes[attributeIndex]?.name;
         const oldFocus = state.focusedId;
-        snapshot = message.data;
+        if (liveState) {
+          state = liveState;
+          liveState = undefined;
+        }
+        if (state.selectedId && !message.data.nodes.some((n) => n.id === state.selectedId))
+          pendingSelection = { selected: state.selectedId, focus: state.focusedId };
+        liveSnapshot = snapshot = message.data;
         previews.clear();
         revision = message.revision;
         scanning = false;
@@ -481,7 +580,7 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
   }
 
   function areaMetric(): AreaMetric {
-    return state.mode === "Complexity" ? "complexity" : "definitions";
+    return state.mode === "Complexity" ? (!state.publicOnly && comparisonWeights) || "complexity" : "definitions";
   }
 
   function switchMode(mode: Mode): void {
@@ -493,7 +592,8 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
     inspectorBody.scrollTop = 0;
     render();
     persist();
-    modeButtons[modes.indexOf(mode)].focus();
+    if (mode === "Architecture") architectureButton.focus();
+    else modeButtons[modes.indexOf(mode)].focus();
   }
 
   function renderView(): void {
@@ -506,7 +606,9 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
       control.setAttribute("aria-pressed", String(mode === modes[i]));
       control.disabled = !tree;
     });
-    map.hidden = zoomControls.hidden = graph;
+    const architecture = mode === "Architecture" && !!review.view;
+    architectureButton.setAttribute("aria-pressed", String(architecture));
+    map.hidden = zoomControls.hidden = graph || architecture;
     diagram.hidden = !graph;
     key.hidden = heat;
     scoreKey.hidden = limitLabel.hidden = !heat;
@@ -535,6 +637,14 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
         scoreKey.append(entry);
       }
     }
+    if (review.view && heat) {
+      scoreKey.replaceChildren(make("span", undefined, review.legend()));
+      limitLabel.hidden = review.metric !== "cognitive";
+    }
+    if (architecture) {
+      diagram.replaceChildren();
+      return;
+    }
     if (graph && insights) {
       renderGraph(
         diagram,
@@ -562,6 +672,8 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
     renderSearch();
     renderView();
     renderInspector();
+    if (index && review.view)
+      review.update(state.selectedId!, state.focusedId!, index.nodes, state.mode === "Architecture");
     renderStatus();
   }
 
@@ -624,9 +736,7 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
       searchResults.append(result);
     }
     if (count > SEARCH_LIMIT) {
-      searchResults.append(
-        make("p", "search-count", "Showing the first 50. Enter a qualified name to refine."),
-      );
+      searchResults.append(make("p", "search-count", "Showing the first 50. Enter a qualified name to refine."));
     }
   }
 
@@ -683,7 +793,10 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
     const trailSeparator = make("span", "map-divider");
     trailSeparator.setAttribute("aria-hidden", "true");
     const summary = make("span", "map-summary", amount(tree.definitions.get(focus.id)!, "definition"));
-    if (state.mode === "Complexity" && insights) {
+    if (state.mode === "Complexity" && review.view) {
+      const value = review.tile(focus.id);
+      summary.textContent = value.label + " " + value.text;
+    } else if (state.mode === "Complexity" && insights) {
       summary.textContent = scoreLabel(insights.scores.get(focus.id)!, insights.limit);
     }
     mapHeading.replaceChildren(context, trailSeparator, summary);
@@ -798,7 +911,13 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
       cell.setAttribute("aria-pressed", String(state.selectedId === tile.node.id));
       cell.dataset.collapsed = String(tile.collapsed);
       const count = cell.querySelector(".tile-count")!;
-      if (state.mode === "Complexity" && insights) {
+      if (state.mode === "Complexity" && review.view) {
+        const value = review.tile(tile.node.id);
+        count.textContent = value.text;
+        cell.dataset.band = value.band;
+        cell.title = tile.node.qualifiedName + " · " + value.label + " " + value.text;
+        cell.setAttribute("aria-label", cell.title);
+      } else if (state.mode === "Complexity" && insights) {
         const summary = insights.scores.get(tile.node.id)!;
         cell.dataset.band = band(summary.peak, insights.limit);
         count.textContent = summary.peak === undefined ? "–" : String(summary.peak);
@@ -903,6 +1022,7 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
       summary.append(open);
     }
     inspectorBody.append(summary);
+    if (review.view) inspectorBody.append(review.detail);
     if (insights && snapshot) {
       renderInsights(
         inspectorBody,
@@ -995,8 +1115,7 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
       const row = make("li");
       const control = button("", `member kind-${node.kind}`);
       control.dataset.memberId = node.id;
-      control.tabIndex =
-        node.id === selected.id || (node === members[0] && !members.includes(selected)) ? 0 : -1;
+      control.tabIndex = node.id === selected.id || (node === members[0] && !members.includes(selected)) ? 0 : -1;
       control.setAttribute("aria-pressed", String(node.id === selected.id));
       control.title = `${KINDS[node.kind]} ${node.qualifiedName}`;
       control.append(

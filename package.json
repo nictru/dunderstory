@@ -3,7 +3,7 @@
   "displayName": "Dunderstory — Python Code Explorer",
   "icon": "dist/icon.png",
   "description": "Explore Python structure, trace dependencies and calls, and find cognitive complexity hotspots with Griffe and Complexipy.",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "publisher": "NicoTrummer",
   "repository": {
     "type": "git",
@@ -75,6 +75,167 @@
           "scope": "machine",
           "default": "",
           "description": "Absolute path to Python 3.11+ on the machine hosting the workspace. For SSH, WSL or containers, configure this in Remote Settings. Leave empty to use that machine’s PATH."
+        },
+        "dunderstory.quality.thresholds": {
+          "scope": "resource",
+          "type": "object",
+          "default": {},
+          "description": "Warning and high limits by metric, for example cognitive [15, 30]. Use descending cutoffs for coverage, cohesion and maintainability.",
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "dunderstory.quality.enabledRules": {
+          "scope": "resource",
+          "type": "object",
+          "default": {},
+          "description": "Enable or disable individual findings by rule ID.",
+          "additionalProperties": {
+            "type": "boolean"
+          }
+        },
+        "dunderstory.quality.exclude": {
+          "scope": "resource",
+          "type": "array",
+          "default": [],
+          "description": "Exclude paths relative to the analysis root. Use * for a component and ** across directories.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "dunderstory.quality.testPatterns": {
+          "scope": "resource",
+          "type": "array",
+          "default": [
+            "**/tests/**",
+            "**/test_*.py",
+            "**/*_test.py"
+          ],
+          "description": "Paths classified as tests in quality reviews.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "dunderstory.quality.layers": {
+          "scope": "resource",
+          "type": "object",
+          "default": {},
+          "description": "Architecture layer names mapped to repository-relative path patterns.",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "dunderstory.quality.dependencyRules": {
+          "scope": "resource",
+          "type": "array",
+          "default": [],
+          "description": "Directed dependency rules. Use from, to, allow and kinds.",
+          "items": {
+            "type": "object",
+            "required": [
+              "from",
+              "to",
+              "allow",
+              "kinds"
+            ],
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "allow": {
+                "type": "boolean"
+              },
+              "kinds": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "import",
+                    "inherit",
+                    "call",
+                    "use",
+                    "type"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "dunderstory.quality.exceptions": {
+          "scope": "resource",
+          "type": "array",
+          "default": [],
+          "description": "Accepted exceptions with rule, subject, reason and optional expiry date.",
+          "items": {
+            "type": "object",
+            "required": [
+              "rule",
+              "subject",
+              "reason"
+            ],
+            "properties": {
+              "rule": {
+                "type": "string"
+              },
+              "subject": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "expiry": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "dunderstory.quality.coveragePath": {
+          "scope": "resource",
+          "type": "string",
+          "default": "",
+          "description": "Existing coverage.py JSON report relative to the workspace folder. Leave empty to disable."
+        },
+        "dunderstory.quality.coveragePathMappings": {
+          "scope": "resource",
+          "type": "object",
+          "default": {},
+          "description": "Map report directory prefixes to directories relative to the analysis root.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "dunderstory.quality.problems.enabled": {
+          "scope": "resource",
+          "type": "boolean",
+          "default": false,
+          "description": "Show confirmed live findings in Problems while the map is open."
+        },
+        "dunderstory.quality.history.maxPoints": {
+          "scope": "resource",
+          "type": "integer",
+          "default": 100,
+          "description": "Maximum cached Git points. Named checkpoints are kept separately.",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "dunderstory.quality.history.maxMiB": {
+          "scope": "resource",
+          "type": "integer",
+          "default": 128,
+          "description": "Maximum Git history cache size in MiB.",
+          "minimum": 1,
+          "maximum": 2048
         }
       }
     }

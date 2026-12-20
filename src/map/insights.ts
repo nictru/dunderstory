@@ -3,7 +3,7 @@ import type { VisibleTree } from "./layout";
 import type { relationships } from "./relationships";
 
 export const modes = ["Structure", "Relationships", "Complexity"] as const;
-export type Mode = (typeof modes)[number];
+export type Mode = (typeof modes)[number] | "Architecture";
 export const defaultLimit = 15;
 
 export interface Summary {

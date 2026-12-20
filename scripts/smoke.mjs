@@ -54,11 +54,15 @@ try {
   await item.waitFor({ state: "hidden" });
   const map = page.frameLocator("iframe.webview").frameLocator("#active-frame");
   const status = map.locator("#map-status");
-  await status.getByText("4 files parsed", { exact: true }).waitFor();
+  await status.getByText("5 files parsed", { exact: true }).waitFor();
+  await map.getByRole("button", { name: "Health", exact: true }).waitFor();
+  await map.getByRole("button", { name: "Architecture", exact: true }).click();
+  await map.locator(".architecture table").waitFor();
+  await map.getByRole("button", { name: "Structure", exact: true }).click();
   const search = map.locator("#map-search");
   const inspect = map.locator(".inspector-body");
   await page.screenshot({ path: ".build/map.png", scale: "css" });
-  await map.getByRole("button", { name: "Module shop.orders", exact: true }).dblclick({ position: { x: 18, y: 12 } });
+  await map.getByRole("button", { name: /Module .*shop\.orders$/ }).dblclick({ position: { x: 18, y: 12 } });
   await map.locator("[data-crumb-id]").filter({ hasText: "orders" }).first().waitFor();
   await search.fill("_tiny");
   await map.locator("[data-search-id]").first().click();
@@ -100,7 +104,7 @@ try {
   await status.filter({ hasText: "report.py" }).waitFor();
   await inspect.getByText("Calculate the discounted total in cents.").waitFor();
   await writeFile(report, saved);
-  await status.getByText("4 files parsed", { exact: true }).waitFor();
+  await status.getByText("5 files parsed", { exact: true }).waitFor();
   assert.ok(await map.locator("#public-only").isChecked());
   await page.screenshot({ path: ".build/beside.png", scale: "css" });
   console.log("Installed VSIX walkthrough passed.");
