@@ -3,7 +3,7 @@
   "displayName": "Dunderstory — Python Code Explorer",
   "icon": "dist/icon.png",
   "description": "Explore Python structure, trace dependencies and calls, and find cognitive complexity hotspots with Griffe and Complexipy.",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "publisher": "NicoTrummer",
   "repository": {
     "type": "git",
@@ -112,6 +112,7 @@
     "fflate": "^0.8.4",
     "jsdom": "^27.4.0",
     "json-schema-to-typescript": "^16.0.0",
+    "marked": "^18.4.2",
     "playwright-core": "^1.66.1",
     "tsx": "^4.23.16",
     "typescript": "5.9"

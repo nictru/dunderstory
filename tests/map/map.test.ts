@@ -191,7 +191,11 @@ test("boxes preview plain text from the first paragraph and update on resize and
   ui.reveal(total);
   assert.equal(preview(total)?.textContent, "Calculate <amount> after discounts.");
   assert.equal(preview(total)?.childElementCount, 0);
-  assert.equal(ui.by(".doc-text").textContent, method.doc);
+  assert.equal(ui.by(".doc-text h4").textContent, "Args");
+  ui.by(".doc-toggle").click();
+  assert.equal(ui.by(".doc-text.is-raw").textContent, method.doc);
+  ui.by(".doc-toggle").click();
+  assert.match(ui.by(".doc-text p").textContent!, /Calculate <amount>/);
   ui.resize(125, 300);
   assert.equal(preview(total), null);
   ui.resize(500, 40);
@@ -206,6 +210,28 @@ test("boxes preview plain text from the first paragraph and update on resize and
   ui.publish(data, 3);
   assert.equal(preview(total), null);
   assert.equal(ui.tile(total).hasAttribute("aria-description"), false);
+});
+
+test("Python references navigate to exact definitions and previews contain only the readable text", (t) => {
+  const ui = recordingMap();
+  t.after(ui.dispose);
+  const data = structuredClone(shop);
+  const orders = data.nodes.find((node) => node.id === "shop.orders")!;
+  orders.doc = "Compute **totals** with :py:meth:`~shop.orders.Order.total` and ``x ** 2``.\n\nSee :func:`outside.concat`.";
+  data.nodes.find((node) => node.id === order)!.attributes[0].doc = "The **currency** as `str`.";
+  ui.reset();
+  ui.publish(data);
+  const module = ui.tile("shop.orders");
+  assert.equal(module.querySelector(".tile-doc")?.textContent, "Compute totals with total and x ** 2.");
+  module.click();
+  assert.equal(ui.by(".doc-text button").textContent, "total");
+  assert.equal(ui.by(".doc-text p:last-child code").textContent, "outside.concat");
+  assert.equal(ui.document.querySelectorAll(".doc-text button").length, 1);
+  ui.by(".doc-text button").click();
+  assert.equal(ui.selected(), total);
+  ui.reveal(order);
+  assert.equal(ui.by(".attribute .doc-text strong").textContent, "currency");
+  assert.equal(ui.by(".attribute .doc-text code").textContent, "str");
 });
 
 test("small children collapse at narrow widths and remain reachable from members and search", (t) => {

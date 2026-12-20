@@ -29,6 +29,8 @@ The scanner and complexity analysis run on the workspace host. The map opens in 
 
 In Structure and Complexity, boxes preview the first paragraph of a docstring when there’s room. Click a box to read the full docstring in the inspector. Double-click a package, module or class to zoom in. Scroll or pinch to zoom around the pointer, drag to pan and use the breadcrumbs to move up. **Fit** resets the viewport.
 
+The inspector formats Markdown, double-backtick literals, common Sphinx fields and Google-style sections. Click a Python reference such as `:func:` followed by a fully qualified name to select its definition when it resolves uniquely in the map. **Raw** shows the original docstring. HTML stays literal and images display as alt text.
+
 The screenshots follow one example in Griffe. The `google` module under `_internal/docstrings` has 23 members. To find one without zooming, search for `google._read_parameters`. Private definitions are visible by default. **Public only** hides them and updates the graph and complexity counts.
 
 ### Follow a call

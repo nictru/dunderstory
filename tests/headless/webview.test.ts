@@ -13,6 +13,11 @@ test("real scanner and session drive the bundled webview without a desktop windo
   t.after(() => rm(folder, { recursive: true, force: true }));
   const root = join(folder, "shop");
   await cp("fixtures/shop-project/src/shop", root, { recursive: true });
+  const modulePath = join(root, "orders.py");
+  const example = "Compute ``(front - back) / (1 + 10 ** (slope * (x + pec50))) + back``. See :meth:`shop.orders.Order.total`.";
+  // Use Python string escapes to keep the fixture's source locations unchanged.
+  const source = await readFile(modulePath, "utf8");
+  await writeFile(modulePath, source.replace("Order management.", "Order management.\\n\\n" + example));
   const browser = await chromium.launch({
     headless: true,
     ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: "chrome" }),
@@ -158,5 +163,15 @@ test("real scanner and session drive the bundled webview without a desktop windo
   await page.getByLabel("Complexity limit").fill("21");
   await page.getByLabel("Complexity limit").press("Enter");
   assert.match(await page.locator(".score-summary").innerText(), /Within limit of 21/);
+  await search.fill("shop.orders");
+  await search.press("Enter");
+  const docs = page.locator(".doc-text").first();
+  assert.match(await docs.locator("code").first().innerText(), /10 \*\* \(slope/);
+  assert.equal(await docs.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
+  await page.getByRole("button", { name: "Raw docstring" }).click();
+  assert.ok((await docs.textContent())?.includes(example));
+  await page.getByRole("button", { name: "Raw docstring" }).click();
+  await docs.getByRole("button", { name: "shop.orders.Order.total" }).click();
+  await page.locator(".symbol-name").filter({ hasText: "total" }).waitFor();
   assert.deepEqual(errors, []);
 });

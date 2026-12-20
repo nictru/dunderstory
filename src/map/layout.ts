@@ -30,13 +30,18 @@ export function indexSnapshot(snapshot: Snapshot) {
     }
   });
 
+  const byQualifiedName = new Map<string, TreeNode | undefined>();
+  for (const node of snapshot.nodes) {
+    // A documentation reference must resolve to one definition.
+    byQualifiedName.set(node.qualifiedName, byQualifiedName.has(node.qualifiedName) ? undefined : node);
+  }
   const search = snapshot.nodes.map((node) => ({
     node,
     name: node.name.toLowerCase(),
     qualifiedName: node.qualifiedName.toLowerCase(),
   }));
 
-  return { root, nodes, children, publicIds, search };
+  return { root, nodes, children, publicIds, search, byQualifiedName };
 }
 
 export function isStructural(node: TreeNode): boolean {

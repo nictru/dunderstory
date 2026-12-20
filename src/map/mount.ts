@@ -1,4 +1,5 @@
 import { band, defaultLimit, modes, renderInsights, scoreLabel, summarize, type Mode } from "./insights";
+import { documentation, docPreview } from "./documentation";
 import { graphFilter, relationships, renderGraph } from "./relationships";
 import { isHostMessage } from "../../contract/protocol";
 import type { HostMessage, MapMessage, Snapshot, Source, TreeNode } from "../../contract/protocol";
@@ -84,14 +85,6 @@ function clamp(value: number, low: number, high: number): number {
 
 function amount(count: number, singular: string, plural = `${singular}s`): string {
   return `${count.toLocaleString()} ${count === 1 ? singular : plural}`;
-}
-
-function docPreview(doc: string): string {
-  // Bound the text laid out during pan and zoom, even for generated single-line docs.
-  const limit = 512;
-  const paragraph = doc.trimStart().slice(0, limit + 1).split(/\n\s*\n/, 1)[0];
-  const text = paragraph.length > limit ? paragraph.slice(0, limit) + "…" : paragraph;
-  return text.replace(/\s+/g, " ").trimEnd();
 }
 
 function location(source: Source): string {
@@ -307,6 +300,7 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
     | undefined;
   let frameRequest = 0;
   const tiles = new Map<string, HTMLButtonElement>();
+  const previews = new Map<string, string>();
   const pointers = new Map<number, { x: number; y: number }>();
   let lastGesture: { x: number; y: number; distance: number } | undefined;
   let dragged = false;
@@ -413,6 +407,7 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
         index = undefined;
         tree = undefined;
         snapshot = undefined;
+        previews.clear();
         revision = -1;
         attributeIndex = undefined;
         scanning = false;
@@ -461,6 +456,7 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
           attributeIndex === undefined ? undefined : selected?.attributes[attributeIndex]?.name;
         const oldFocus = state.focusedId;
         snapshot = message.data;
+        previews.clear();
         revision = message.revision;
         scanning = false;
         stale = false;
@@ -720,9 +716,13 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
     // Expanded boxes have only their header. Other boxes can use up to three full lines below it.
     const lines = inline ? 1 : Math.min(3, Math.floor((height - 32) / 16));
     const room = inline ? width >= 260 && height >= 27 : width >= 140 && lines > 0;
-    const doc = room && tile.node.doc ? docPreview(tile.node.doc) : "";
+    let summary = "";
+    if (room && tile.node.doc) {
+      summary = previews.get(tile.node.id) ?? docPreview(doc, tile.node.doc);
+      previews.set(tile.node.id, summary);
+    }
     let preview = cell.querySelector<HTMLElement>(".tile-doc");
-    if (!doc) {
+    if (!summary) {
       if (preview) {
         cell.removeAttribute("aria-description");
         preview.remove();
@@ -733,9 +733,9 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
       preview = make("span", "tile-doc");
       cell.querySelector(".tile-count")!.before(preview);
     }
-    if (preview.textContent !== doc) {
-      preview.textContent = doc;
-      cell.setAttribute("aria-description", doc);
+    if (preview.textContent !== summary) {
+      preview.textContent = summary;
+      cell.setAttribute("aria-description", summary);
     }
     preview.classList.toggle("is-inline", inline);
     preview.style.webkitLineClamp = String(lines);
@@ -859,6 +859,11 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
     return group;
   }
 
+  function resolveReference(name: string) {
+    const node = index?.byQualifiedName.get(name);
+    return node ? () => target(node) : undefined;
+  }
+
   function renderInspector(): void {
     const active = doc.activeElement as HTMLElement | null;
     const memberId = active?.dataset.memberId;
@@ -921,7 +926,17 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
     }
     if (selected.doc) {
       const docs = section("Documentation");
-      docs.append(make("div", "doc-text", selected.doc));
+      const toggle = button("Raw", "doc-toggle", "Raw docstring");
+      toggle.setAttribute("aria-pressed", "false");
+      const formatted = documentation(doc, selected.doc, resolveReference);
+      const raw = make("div", "doc-text is-raw", selected.doc);
+      toggle.addEventListener("click", () => {
+        if (raw.parentElement) raw.replaceWith(formatted);
+        else formatted.replaceWith(raw);
+        toggle.setAttribute("aria-pressed", String(!!raw.parentElement));
+      });
+      docs.firstElementChild!.append(toggle);
+      docs.append(formatted);
       inspectorBody.append(docs);
     }
     if (selected.bases.length) {
@@ -1058,7 +1073,7 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
         heading.append(open);
       }
       row.append(heading);
-      if (attribute.doc) row.append(make("div", "doc-text", attribute.doc));
+      if (attribute.doc) row.append(documentation(doc, attribute.doc, resolveReference));
       if (attributeIndex === position) row.dataset.attributeRevealed = "";
       list.append(row);
     }
