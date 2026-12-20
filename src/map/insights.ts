@@ -7,6 +7,7 @@ export type Mode = (typeof modes)[number];
 export const defaultLimit = 15;
 
 export interface Summary {
+  total: number;
   peak?: number;
   measured: number;
   unknown: number;
@@ -20,10 +21,11 @@ export function band(score: number | undefined, limit: number) {
 export function summarize(tree: VisibleTree, limit: number) {
   const summaries = new Map<string, Summary>();
   // The visible tree is breadth-first. Accumulate children before their parent.
-  for (const { data: node, children } of [...tree.subtrees.values()].reverse()) {
+  for (const { data: node, children, value } of [...tree.subtrees.values()].reverse()) {
     const score = node.complexity?.score;
     const callable = node.kind === "function" || node.kind === "method";
     const summary: Summary = {
+      total: value!,
       peak: score,
       measured: Number(score !== undefined),
       unknown: Number(callable && score === undefined),
@@ -163,7 +165,9 @@ export function renderInsights(
       "score-help",
       callable
         ? "Complexipy scores control flow and nesting. Higher scores suggest harder-to-follow code."
-        : "Boxes show the highest Complexipy score among visible functions and methods.",
+        : summary.measured
+          ? `Total score ${summary.total}. Box area reflects the sum of visible scores. Color shows the highest score.`
+          : "No visible functions or methods have a score. Gray boxes mark unscored code.",
     ),
   );
   if (callable) {

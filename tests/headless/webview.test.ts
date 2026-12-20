@@ -142,6 +142,9 @@ test("real scanner and session drive the bundled webview without a desktop windo
   const top = page.locator(".ranked-symbol").first();
   await top.filter({ hasText: "complicated" }).waitFor();
   assert.equal(await top.locator(".score-badge").innerText(), "21");
+  const moduleArea = (name: string) =>
+    page.locator(`.tile.kind-module[title^="shop.${name} ·"]`).evaluate((cell) => cell.clientWidth * cell.clientHeight);
+  assert.ok((await moduleArea("report")) > (await moduleArea("orders")));
   await top.click();
   await page.locator(".insights button").filter({ hasText: "Line 7" }).click();
   assert.deepEqual(opened, { path: "report.py", startLine: 7, endLine: 8 });

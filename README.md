@@ -45,7 +45,7 @@ Switch to **Complexity** with the same function selected. Four of the module’s
 
 ![The complexity heatmap highlights _read_parameters in red. Its inspector shows a score of 33 and the contribution from each source line.](docs/screenshots/complexity.png)
 
-Box size still reflects definition count. Color reflects the **highest cognitive complexity score** inside each box, so a single difficult method stays visible in a large package. Select a region to rank its functions and methods by score.
+In Complexity, **area shows total cognitive complexity**. A function or method gets space according to its score. Classes, modules and packages add up their visible scores. Zero and unscored items get a small minimum area. **Color shows the highest score** in each box, so one difficult method stands out even in a small module. Select a region to see its total and rank its functions and methods.
 
 | Color | Default score | How to read it |
 | --- | ---: | --- |

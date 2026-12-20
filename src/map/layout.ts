@@ -74,6 +74,8 @@ export function visibleTree(index: NodeIndex, publicOnly: boolean) {
   const tree = hierarchy(index.root, (node) =>
     children.get(node.id)?.length ? children.get(node.id) : undefined,
   );
+  // Keep exact totals on the filtered tree. Layout applies its minimum area only to a copy.
+  tree.sum((node) => node.complexity?.score ?? 0);
   const definitions = new Map<string, number>();
   const ownWeights = new Map<string, number>();
   tree.eachAfter((node) => {
@@ -87,6 +89,7 @@ export function visibleTree(index: NodeIndex, publicOnly: boolean) {
 }
 
 export type VisibleTree = ReturnType<typeof visibleTree>;
+export type AreaMetric = "definitions" | "complexity";
 
 export interface Tile {
   node: TreeNode;
@@ -99,18 +102,30 @@ export interface Tile {
   collapsed: boolean;
 }
 
-export function layout(tree: VisibleTree, focus: string, width: number, height: number): Tile[] {
+export function layout(
+  tree: VisibleTree,
+  focus: string,
+  width: number,
+  height: number,
+  metric: AreaMetric = "definitions",
+): Tile[] {
   const source = tree.subtrees.get(focus);
   if (!source || width <= 0 || height <= 0) return [];
-  // D3 mutates rectangle coordinates. The visible weights remain reusable between frames.
-  const root = hierarchy(source, (node) => node.children)
-    .sum((node) => tree.ownWeights.get(node.data.id)!)
-    .sort((a, b) => b.value! - a.value!);
-  const bounds = treemap<typeof source>()
+  const root = source.copy();
+  if (metric === "definitions") {
+    root.sum((node) => tree.ownWeights.get(node.id)!);
+  } else {
+    // Reserve space for zero and unscored siblings without inflating their parents.
+    root.eachBefore((node) => {
+      if (node.value === 0) Object.assign(node, { value: 1 });
+    });
+  }
+  root.sort((a, b) => b.value! - a.value!);
+  const bounds = treemap<TreeNode>()
     .size([width, height])
     .round(true)
     .tile((parent, x0, y0, x1, y1) => {
-      // A class's own area contributes to its outer box. Its children fill the space below its header.
+      // Normalize siblings to fill the area below their parent's header.
       const value = parent.children?.reduce((sum, child) => sum + child.value!, 0);
       const childrenOnly = Object.assign(Object.create(parent) as typeof parent, { value });
       treemapSquarify(childrenOnly, x0, y0, x1, y1);
@@ -139,7 +154,7 @@ export function layout(tree: VisibleTree, focus: string, width: number, height: 
     }
     const collapsed = members.length > 0 && (readable === 0 || compact > readable);
     tiles.push({
-      node: rect.data.data,
+      node: rect.data,
       depth: rect.depth,
       x: rect.x0,
       y: rect.y0,

@@ -3,7 +3,7 @@ import { graphFilter, relationships, renderGraph } from "./relationships";
 import { isHostMessage } from "../../contract/protocol";
 import type { HostMessage, MapMessage, Snapshot, Source, TreeNode } from "../../contract/protocol";
 import { canFocus, indexSnapshot, isStructural, layout, lineage, visibleTree } from "./layout";
-import type { NodeIndex, Tile, VisibleTree } from "./layout";
+import type { AreaMetric, NodeIndex, Tile, VisibleTree } from "./layout";
 
 export interface MapPort {
   send(message: MapMessage): void;
@@ -294,7 +294,9 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
   let memberLimit = PAGE_SIZE;
   let memberOwnerId: string | undefined;
   let dimensions = { width: 720, height: 460 };
-  let geometry: { tree: VisibleTree; focus: string; width: number; height: number; tiles: Tile[] } | undefined;
+  let geometry:
+    | { tree: VisibleTree; focus: string; metric: AreaMetric; width: number; height: number; tiles: Tile[] }
+    | undefined;
   let frameRequest = 0;
   const tiles = new Map<string, HTMLButtonElement>();
   const pointers = new Map<number, { x: number; y: number }>();
@@ -474,8 +476,16 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
     }
   }
 
+  function areaMetric(): AreaMetric {
+    return state.mode === "Complexity" ? "complexity" : "definitions";
+  }
+
   function switchMode(mode: Mode): void {
     state = { ...state, mode };
+    const resized = mode !== "Relationships" && geometry?.metric !== areaMetric();
+    if (resized && state.viewport.scale > 1 && state.selectedId && state.selectedId !== state.focusedId) {
+      centerOn(state.selectedId, state.viewport.scale);
+    }
     inspectorBody.scrollTop = 0;
     render();
     persist();
@@ -509,7 +519,7 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
             : relationships(index, snapshot.relationships ?? [], state.publicOnly),
         scores: summarize(tree, limit),
       };
-      scoreKey.replaceChildren();
+      scoreKey.replaceChildren(make("span", undefined, "Area by total score · Color by peak"));
       for (const [band, text] of [
         ["within", `Within ≤ ${limit}`],
         ["over", limit === 1 ? "Over · 2" : `Over · ${limit + 1}–${2 * limit}`],
@@ -625,15 +635,15 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
     };
   }
 
-  function centerOn(id: string): void {
+  function centerOn(id: string, minimumScale = 1): void {
     if (!tree || !state.focusedId) return;
     if (id === state.focusedId) {
       state = { ...state, viewport: { ...FIT } };
       return;
     }
     const { width, height } = dimensions;
-    for (const scale of [1, 2, 4, MAX_SCALE]) {
-      const tile = layout(tree, state.focusedId, width * scale, height * scale).find(
+    for (const scale of [minimumScale, ...[2, 4, MAX_SCALE].filter((step) => step > minimumScale)]) {
+      const tile = layout(tree, state.focusedId, width * scale, height * scale, areaMetric()).find(
         (item) => item.node.id === id,
       );
       if (!tile || (scale < MAX_SCALE && (tile.width < 75 || tile.height < 27))) continue;
@@ -704,14 +714,16 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
     const width = dimensions.width * viewport.scale;
     const height = dimensions.height * viewport.scale;
     const focus = state.focusedId;
+    const metric = areaMetric();
     if (tree && focus) {
       if (
         geometry?.tree !== tree ||
         geometry.focus !== focus ||
+        geometry.metric !== metric ||
         geometry.width !== width ||
         geometry.height !== height
       ) {
-        geometry = { tree, focus, width, height, tiles: layout(tree, focus, width, height) };
+        geometry = { tree, focus, metric, width, height, tiles: layout(tree, focus, width, height, metric) };
       }
     } else {
       geometry = undefined;
@@ -760,7 +772,7 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
             ? "Unscored"
             : tile.node.complexity
               ? `Score ${summary.peak}`
-              : `Peak ${summary.peak} · ${scoreLabel(summary, insights.limit)}`;
+              : `Total ${summary.total} · Peak ${summary.peak} · ${scoreLabel(summary, insights.limit)}`;
         cell.title = `${tile.node.qualifiedName} · ${score}`;
         cell.setAttribute("aria-label", cell.title);
       } else {

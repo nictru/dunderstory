@@ -388,6 +388,53 @@ test("the bundled browser entry mounts through the VS Code port and renders sour
   assert.equal(dom.window.document.querySelector("img"), null);
 });
 
+test("Complexity sizes boxes by visible score totals and restores definition weights in Structure", (t) => {
+  const data = structuredClone(shop);
+  const scores = new Map([
+    [total, 4],
+    [helper, 12],
+    ["shop.pricing.discount", 8],
+    ["shop.report.report", 0],
+  ]);
+  for (const node of data.nodes) {
+    const score = scores.get(node.id);
+    if (score !== undefined) node.complexity = { score, lines: [] };
+  }
+  const ui = recordingMap();
+  t.after(ui.dispose);
+  ui.reset();
+  ui.publish(data);
+  const area = (id: string) => {
+    const { width, height } = ui.tile(id).style;
+    return parseFloat(width) * parseFloat(height);
+  };
+  const ratio = () => area("shop.orders") / area("shop.pricing");
+  const structure = ratio();
+  assert.ok(Math.abs(structure - 3) < 0.1);
+  ui.tile("shop.orders").click();
+  ui.by(".views button:nth-child(3)").click();
+  assert.equal(ui.selected(), "shop.orders");
+  assert.ok(Math.abs(ratio() - 2) < 0.1);
+  // Allow for the fixed gutters and pixel rounding around the two siblings.
+  assert.ok(Math.abs(area(helper) / area(order) - 3) < 0.15);
+  assert.match(ui.tile("shop.orders").title, /Total 16 · Peak 12/);
+  assert.match(ui.by(".score-help").textContent!, /Total score 16/);
+  assert.ok(area("shop.report") > 0);
+  ui.by(".views button:first-child").click();
+  assert.equal(ratio(), structure);
+  ui.by(".views button:nth-child(3)").click();
+  ui.by("#public-only").click();
+  assert.ok(Math.abs(ratio() - 0.5) < 0.05);
+  assert.match(ui.tile("shop.orders").title, /Total 4 · Peak 4/);
+  data.nodes.find((node) => node.id === total)!.complexity!.score = 8;
+  ui.publish(data, 2);
+  assert.ok(Math.abs(ratio() - 1) < 0.05);
+  ui.by('[aria-label="Zoom in"]').click();
+  ui.by(".views button:first-child").click();
+  assert.equal(ui.state().viewport.scale, 1.25);
+  assert.equal(ui.tile("shop.orders").getAttribute("aria-pressed"), "true");
+});
+
 test("complexity rolls up peaks, excludes hidden definitions and keeps unmeasured code distinct from zero", () => {
   const data = structuredClone(shop);
   const setScore = (id: string, score: number) => {
