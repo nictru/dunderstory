@@ -69,6 +69,11 @@ export async function run() {
     assert.equal(first.data.filesParsed, 4);
     assert.ok(!first.data.nodes.some((node) => node.name === "Admin"));
     const target = first.data.nodes.find((n) => n.qualifiedName === "shop.orders.Order.total")!;
+    assert.equal(target.complexity?.score, 0, "Complexipy runs in the VS Code extension host");
+    const discount = first.data.nodes.find((n) => n.qualifiedName === "shop.pricing.discount")!;
+    assert.ok(first.data.relationships?.some(
+      (edge) => edge.source === target.id && edge.target === discount.id && edge.kind === "call",
+    ));
     input.fire({ v: 1, type: "openSource", scope: first.scope, revision: first.revision, id: target.id });
     await until(() => {
       const editor = vscode.window.activeTextEditor;

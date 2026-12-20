@@ -1,10 +1,14 @@
 # Dunderstory — Python Code Explorer
 
+[![CI](https://github.com/nictru/dunderstory/actions/workflows/ci.yml/badge.svg)](https://github.com/nictru/dunderstory/actions/workflows/ci.yml)
+
 *Discover the code beneath the canopy.*
 
 Explore the structure of a Python project, follow dependencies in both directions and find functions that are hard to follow. Switch between **Structure**, **Relationships** and **Complexity** without losing your selection.
 
 ## Install
+
+Download the VSIX from the artifacts of a [successful CI run on main](https://github.com/nictru/dunderstory/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess), or build it locally with the steps below.
 
 Use desktop VS Code 1.96 or newer and Python 3.11 or newer. In the Extensions view, choose **… → Install from VSIX…** and select `dunderstory-0.2.0.vsix`. Open a trusted local workspace.
 
@@ -47,6 +51,12 @@ Griffe parses saved `.py` files locally without importing your project or instal
 - **Stale map** — If a full scan fails, the last successful map stays visible with navigation to source disabled. Fix the problem and select **Retry**. Use **Dunderstory: Refresh** for a manual scan.
 - **Large folders** — Select a smaller subfolder if the scan exceeds 30 seconds or the snapshot exceeds 32 MiB.
 - **Unavailable commands** — Check Workspace Trust and open a local folder in desktop VS Code. Remote and browser environments are outside the supported scope.
+
+## Continuous integration
+
+Pull requests and pushes to `main` run the locked build, TypeScript and Python checks, unit tests, headless Chrome walkthrough, scale test and VSIX archive checks on Linux, macOS and Windows. Linux covers Python 3.11 and 3.15. macOS and Windows run Python 3.14.
+
+The Linux job on Python 3.15 also runs VS Code under Xvfb, exercises the extension host and installs the VSIX in a disposable profile. After these checks pass, it uploads the VSIX for 14 days.
 
 ## Develop
 
