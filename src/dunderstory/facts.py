@@ -184,6 +184,22 @@ class CloneNormalize(ast.NodeTransformer):
         return self.generic_visit(node)
 
 
+def _boilerplate(statement: ast.stmt, module: bool) -> bool:
+    if isinstance(statement, ast.Import | ast.ImportFrom):
+        return True
+    if isinstance(statement, ast.If):
+        return all(isinstance(s, ast.Import | ast.ImportFrom) for s in (*statement.body, *statement.orelse))
+    if module and isinstance(statement, ast.Assign | ast.AnnAssign) and isinstance(statement.value, ast.Call):
+        func = statement.value.func
+        return (
+            isinstance(func, ast.Name)
+            and func.id == "getLogger"
+            or isinstance(func, ast.Attribute)
+            and func.attr == "getLogger"
+        )
+    return False
+
+
 def _fingerprints(item: Subject, tokens: FileTokens) -> Row:
     clean = Normalize().visit(copy.deepcopy(item))
     if isinstance(clean, Definition):
@@ -191,18 +207,27 @@ def _fingerprints(item: Subject, tokens: FileTokens) -> Row:
     fingerprint = digest(ast.dump(clean))
     if isinstance(item, Function):
         clean = CloneNormalize(Bindings(item).names).visit(clean)
-    blocks = []
-    hashes = []
+    blocks: list[Row] = []
+    hashes: list[str] = []
+    shingles = []
     for statement in clean.body:
+        if _boilerplate(statement, isinstance(item, ast.Module)):
+            hashes.clear()
+            continue
         end = statement.end_lineno or statement.lineno
         size = bisect_right(tokens.starts, end) - bisect_left(tokens.starts, statement.lineno)
         block_hash = digest(ast.dump(statement))
+        block: Row = {"hash": block_hash, "start": statement.lineno, "end": end, "tokens": size}
+        if not hashes and blocks:
+            block["startsRun"] = True
+        blocks.append(block)
         hashes.append(block_hash)
-        blocks.append({"hash": block_hash, "start": statement.lineno, "end": end, "tokens": size})
+        if len(hashes) >= 3:
+            shingles.append(digest("".join(hashes[-3:])))
     return {
         "fingerprint": fingerprint,
         "blocks": blocks,
-        "shingles": [digest("".join(hashes[i : i + 3])) for i in range(len(hashes) - 2)],
+        "shingles": shingles,
         "cloneHash": digest(ast.dump(clean)) if isinstance(item, Function) else fingerprint,
         "exactCloneHash": fingerprint,
     }

@@ -134,12 +134,14 @@ class Duplicates:
                 )
 
     def _windows(self, key: str, source: Row, blocks: list[Row]) -> None:
-        tokens = 0
+        tokens = start = 0
         for i, block in enumerate(blocks):
+            if block.get("startsRun"):
+                tokens, start = 0, i
             tokens += block.get("tokens", 0)
-            if i >= 6:
+            if i - start >= 6:
                 tokens -= blocks[i - 6].get("tokens", 0)
-            if i < 5 or tokens < 40:
+            if i - start < 5 or tokens < 40:
                 continue
             self.windows += 1
             if self.windows > WINDOW_LIMIT:
@@ -153,7 +155,7 @@ class Duplicates:
                 {"path": source["path"], "startLine": window[0]["start"], "endLine": block["end"]},
             )
 
-    def _groups(self) -> None:
+    def _bodies(self) -> dict[str, str]:
         bodies: dict[str, str] = {}
         for digest, group in self.buckets.items():
             if len(group) < 2 or not digest.startswith("body:"):
@@ -162,12 +164,50 @@ class Duplicates:
             hashes = {self.facts[key].get("exactCloneHash") for key, _ in group}
             kind = "exact" if len(hashes) == 1 and None not in hashes else "normalized"
             self._describe(group, kind, "body")
+        return bodies
+
+    @staticmethod
+    def _copies(group: list[Occurrence]) -> list[Occurrence]:
+        # Repeating the very same statement can produce overlapping copies
+        # within a single occurrence, even before combining different hashes.
+        copies: list[Occurrence] = []
+        for key, span in sorted(group, key=lambda pair: (pair[0], pair[1]["startLine"])):
+            if copies and key == copies[-1][0] and span["startLine"] <= copies[-1][1]["endLine"]:
+                copies[-1][1]["endLine"] = max(copies[-1][1]["endLine"], span["endLine"])
+            else:
+                copies.append((key, span))
+        return copies
+
+    def _groups(self) -> None:
+        bodies = self._bodies()
+        windows: dict[tuple[str, ...], list[tuple[str, list[Occurrence]]]] = defaultdict(list)
         for digest, group in self.buckets.items():
             if len(group) < 2 or not digest.startswith("block:"):
                 continue
             enclosing = bodies.get(group[0][0])
-            if enclosing is None or not all(bodies.get(key) == enclosing for key, _ in group):
-                self._describe(group, "block", digest)
+            if enclosing is not None and all(bodies.get(key) == enclosing for key, _ in group):
+                continue
+            copies = self._copies(group)
+            if len(copies) >= 2:
+                windows[tuple(key for key, _ in copies)].append((digest, copies))
+        for matches in windows.values():
+            self._regions(matches)
+
+    def _regions(self, matches: list[tuple[str, list[Occurrence]]]) -> None:
+        """Merge only when every corresponding occurrence continues the same region."""
+        matches.sort(key=lambda match: tuple(span["startLine"] for _, span in match[1]))
+        tag, region = matches[0]
+        for digest, group in matches[1:]:
+            if all(
+                prior["startLine"] <= span["startLine"] <= prior["endLine"] + 1
+                for (_, prior), (_, span) in zip(region, group, strict=True)
+            ):
+                for (_, prior), (_, span) in zip(region, group, strict=True):
+                    prior["endLine"] = max(prior["endLine"], span["endLine"])
+            else:
+                self._describe(region, "block", tag)
+                tag, region = digest, group
+        self._describe(region, "block", tag)
 
     def _measure(self, health: Row) -> None:
         counts = {path: Intervals(spans) for path, spans in self.spans.items()}

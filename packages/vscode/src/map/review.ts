@@ -461,7 +461,7 @@ export function createReview(
           prev = before?.[k],
           d = view.changes?.deltas[id]?.[k];
         const o = view.observations?.[id]?.[k];
-        if (val === undefined && prev === undefined && k !== metric) continue;
+        if (val === undefined && prev === undefined && k !== metric && o?.status !== "suppressed") continue;
         const row = el("div");
         const explanation = [
           o?.provenance,
@@ -541,7 +541,11 @@ export function createReview(
           () => target(path.id),
           "finding",
         );
-        b.append(el("span", "", path.path.map(display).join(" → ")));
+        const trail = path.path.map((key, i) => {
+          const context = path.via?.[i - 1]?.importContext;
+          return (context ? `(${context}) ` : "") + display(key);
+        });
+        b.append(el("span", "", trail.join(" → ")));
         paths.append(b);
       }
       if (event.more)

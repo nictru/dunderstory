@@ -498,6 +498,19 @@ test("Complexity sizes boxes by visible score totals and restores definition wei
   assert.equal(ui.tile("shop.orders").getAttribute("aria-pressed"), "true");
 });
 
+test("explicitly suppressed complexity stays separate from missing scores", () => {
+  const data = structuredClone(shop);
+  data.nodes.find((node) => node.id === total)!.complexitySuppression = { scoreWithoutIgnore: 0 };
+  const map = recordingMap();
+  map.reset();
+  map.publish(data);
+  map.by(".views button:nth-child(3)").click();
+  assert.match(map.by(".score-summary").textContent!, /3 unscored · 1 suppressed/);
+  map.tile(total).click();
+  assert.match(map.by(".score-summary").textContent!, /Suppressed.*Complexipy ignore/);
+  map.dispose();
+});
+
 test("complexity rolls up peaks, excludes hidden definitions and keeps unmeasured code distinct from zero", () => {
   const data = structuredClone(shop);
   const setScore = (id: string, score: number) => {

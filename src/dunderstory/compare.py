@@ -53,6 +53,20 @@ def _transition(item: Row, transition: str, explanation: str = "") -> Row:
     return {**item, "transition": transition, "evidence": evidence}
 
 
+def _changed_suppressions(graph: Graph, other: Graph, identities: dict[str, str]) -> set[str]:
+    """A changed suppression must not look like a complexity or findings improvement."""
+    affected: set[str] = set()
+    for key, node in graph.nodes.items():
+        if not node.get("complexitySuppression"):
+            continue
+        if key in identities and other.nodes[identities[key]].get("complexitySuppression"):
+            continue
+        while key is not None and key not in affected:
+            affected.add(key)
+            key = graph.nodes[key]["parentId"]
+    return affected
+
+
 def _edges(old: Graph, current: Graph, mapping: dict[str, str]) -> Row:
     prior = {
         (
@@ -245,6 +259,18 @@ class FindingComparison:
         self.uncertain_after = {key for group in changes["ambiguities"] for key in group["after"]}
         self.suppressed: set[tuple[str, str]] = set()
 
+    def measurements(self, old: Graph, current: Graph, compatible: Compatibility) -> None:
+        old_suppressions = _changed_suppressions(old, current, self.mapping)
+        new_suppressions = _changed_suppressions(current, old, self.reverse)
+        for before, after in self.mapping.items():
+            self.changes["before"][after] = self.base["values"].get(before, {})
+            delta = compatible.deltas(self.base, self.head, before, current.nodes[after])
+            if before in old_suppressions or after in new_suppressions:
+                for metric in ("cognitive", "total", "findings"):
+                    delta.pop(metric, None)
+            if delta:
+                self.changes["deltas"][after] = delta
+
     def prior(self) -> dict[tuple, Row]:
         prior = {}
         for item in self.base["findings"]:
@@ -258,6 +284,17 @@ class FindingComparison:
                 )
         return prior
 
+    def can_compare(self, item: Row, before: str) -> bool:
+        if item.get("partial") or _ambiguous_layers(item, self.base, self.reverse):
+            return False
+        metric = item.get("metric")
+        if not metric:
+            return self.graph and self.uncertain_after.isdisjoint(item.get("related", ()))
+        if metric == "cognitive" and self.base["observations"][before][metric]["status"] == "suppressed":
+            # An unsuppressed violation is newly visible to the gate.
+            return True
+        return metric in self.changes["deltas"].get(item["id"], {})
+
     def compare_item(self, item: Row, previous: Row | None) -> None:
         key = item["id"]
         before = self.reverse.get(key)
@@ -269,20 +306,14 @@ class FindingComparison:
             else:
                 self.changes["addedFindings"].append(_transition(item, "new", "Finding on an added subject"))
             return
-        metric = item.get("metric")
-        deltas = self.changes["deltas"].get(key, {})
-        comparable = (
-            metric in deltas
-            if metric
-            else self.graph and self.uncertain_after.isdisjoint(item.get("related", ()))
-        )
         if previous and previous.get("accepted"):
             self.changes["unknown"].append(_transition(item, "unknown", "Previous finding was accepted"))
             return
-        if not comparable or _ambiguous_layers(item, self.base, self.reverse) or item.get("partial"):
+        if not self.can_compare(item, before):
             self.changes["unknown"].append(_transition(item, "unknown", "Comparable evidence unavailable"))
             return
-        delta = deltas.get(metric, 0)
+        metric = item.get("metric")
+        delta = self.changes["deltas"].get(key, {}).get(metric, 0)
         worse = delta < 0 if metric in LOWER_IS_WORSE else delta > 0
         explanation = ""
         if delta:
@@ -298,12 +329,18 @@ class FindingComparison:
         else:
             self.changes["existing"].append(_transition(item, "unchanged"))
 
+    def untracked(self, item: Row, current: Graph) -> bool:
+        key = self.mapping[item["id"]]
+        if item.get("metric") == "cognitive" and current.nodes[key].get("complexitySuppression"):
+            return True
+        return item.get("accepted", False) or any(
+            k not in self.mapping and k not in self.uncertain_before for k in item.get("related", [])
+        )
+
     def absent(self, item: Row, current: Graph) -> None:
-        related = item.get("related", [])
-        if item.get("accepted") or any(
-            k not in self.mapping and k not in self.uncertain_before for k in related
-        ):
+        if self.untracked(item, current):
             return
+        related = item.get("related", [])
         before, metric = item["id"], item.get("metric")
         key = self.mapping[before]
         mapped = {**item, "id": key, "source": current.nodes[key].get("source")}
@@ -407,14 +444,12 @@ def compare(base: Row, head: Row, policy: Row = DEFAULTS) -> Row:
     changes["gaps"] = sorted(set(gaps))
     if full_graph and not ambiguities:
         changes["edgeChanges"] = _edges(old, current, mapping)
-    for before, after in mapping.items():
-        changes["before"][after] = base["values"].get(before, {})
-        if delta := compatible.deltas(base, head, before, current.nodes[after]):
-            changes["deltas"][after] = delta
-    FindingComparison(base, head, changes, mapping, full_graph).classify(current)
+    comparison = FindingComparison(base, head, changes, mapping, full_graph)
+    comparison.measurements(old, current, compatible)
+    comparison.classify(current)
     _cycles(base, head, current, mapping, changes, full_graph and not ambiguities)
     for item in _candidates(base, head, changes, policy, compatible, current, mapping):
-        if reason := acceptance(policy, item["rule"], current.nodes[item["id"]]):
+        if reason := acceptance(policy, item["rule"], current.nodes[item["id"]], current):
             changes["accepted"].append({**item, "accepted": True, "acceptanceReason": reason})
         else:
             changes["candidates"].append(item)

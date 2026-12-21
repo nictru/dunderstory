@@ -35,7 +35,17 @@ def _redact(point: Row) -> None:
     """Keep historical points free of documentation, attribute values and source expressions."""
     snapshot = point["snapshot"]
     point["baseCounts"] = {n["id"]: len(n["bases"]) for n in snapshot["nodes"] if n["kind"] == "class"}
-    fields = {"id", "parentId", "kind", "name", "qualifiedName", "public", "source", "complexity"}
+    fields = {
+        "id",
+        "parentId",
+        "kind",
+        "name",
+        "qualifiedName",
+        "public",
+        "source",
+        "complexity",
+        "complexitySuppression",
+    }
     snapshot["nodes"] = [
         {**{k: v for k, v in node.items() if k in fields}, "imports": [], "bases": [], "attributes": []}
         for node in snapshot["nodes"]
@@ -103,8 +113,8 @@ class Project:
             "date": date or (self.repo.date(commit) if commit else datetime.now(UTC).isoformat()),
             "population": self.population,
             "analyzer": "2",
-            "metricVersion": "1",
-            "resolution": "1",
+            "metricVersion": "2",
+            "resolution": "2",
             "digests": digests,
             "coverage": {},
         }

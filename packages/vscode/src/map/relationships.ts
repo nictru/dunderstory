@@ -165,7 +165,7 @@ export function relationships(index: NodeIndex, edges: Relationship[], publicOnl
     ) {
       add(outgoing, sourceModule, targetModule, edge);
       add(incoming, targetModule, sourceModule, edge);
-      if (kind === "import") {
+      if (kind === "import" && !edge.importContext) {
         const targets = imports.get(sourceModule);
         if (targets) targets.add(targetModule);
         else imports.set(sourceModule, new Set([targetModule]));

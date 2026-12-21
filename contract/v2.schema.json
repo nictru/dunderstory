@@ -225,6 +225,9 @@
               "end"
             ],
             "properties": {
+              "startsRun": {
+                "type": "boolean"
+              },
               "hash": {
                 "type": "string",
                 "pattern": "^[a-f0-9]{64}$"

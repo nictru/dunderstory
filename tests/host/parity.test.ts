@@ -91,4 +91,25 @@ test("the Typer CLI and VSIX agree on measurements, review categories, file anch
     const focused = cli("health", "--file", path);
     assert.deepEqual(focused.findings.find((f: Finding) => f.rule === "cycle").source, rows?.[0].source);
   }
+
+  await writeFile(
+    join(root, "right.py"),
+    [
+      "from typing import TYPE_CHECKING",
+      "if TYPE_CHECKING:",
+      "    import left",
+      "def process(x):  # complexipy: ignore",
+      "    return x if x else 0",
+      "",
+    ].join("\n"),
+  );
+  const revised = (await project.analyze({ signal })).health;
+  const left = revised.point.snapshot.nodes.find((n) => n.qualifiedName === "left")!;
+  const method = revised.point.snapshot.nodes.find((n) => n.qualifiedName === "right.process")!;
+  assert.deepEqual(revised.cycles, []);
+  assert.deepEqual(revised.gaps, []);
+  assert.equal(revised.observations![method.id].cognitive!.status, "suppressed");
+  const imports = await project.impact(revised, left.id, ["import"], 2, true, 0, signal);
+  assert.equal(imports[0].via?.[0].importContext, "type-only");
+  assert.deepEqual(imports[0].via, cli("impact", "left", "--kind", "import").paths[0].via);
 });

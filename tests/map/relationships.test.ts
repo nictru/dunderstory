@@ -128,6 +128,15 @@ test("cycle groups follow only directed imports, with no cycles inferred from th
   assert.deepEqual(graph.cycles, [[a.id, b.id, c.id], [e.id], [f.id, g.id]]);
 });
 
+test("deferred and type-only dependencies stay visible outside import-time cycles", () => {
+  for (const importContext of ["deferred", "type-only"] as const) {
+    const back = { ...edge(b.id, a.id, "import", 2), importContext };
+    const graph = relationships(index([packageNode, a, b]), [edge(a.id, b.id, "import"), back], false);
+    assert.deepEqual(graph.cycles, []);
+    assert.deepEqual(graph.references(b.id, "import"), [edge(a.id, b.id, "import"), back]);
+  }
+});
+
 test("cycle detection handles long import paths", () => {
   const modules = Array.from({ length: 15_000 }, (_, i) => node(`repo.m${i}`, "module", packageNode.id));
   const edges = modules.slice(1).map((module, i) => edge(modules[i].id, module.id, "import"));

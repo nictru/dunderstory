@@ -26,12 +26,16 @@ LABELS = {
     ),
     "duplication": ("Duplication candidate", "Check whether the matching regions need to change together."),
     "cohesion": (
-        "Instance field cohesion",
-        "Inspect responsibilities across methods that share few instance fields.",
+        "Instance method cohesion",
+        "Inspect groups of methods disconnected from one another by both field access and calls.",
     ),
     "unused": (
         "Few internal references",
         "Check registrations, overrides, external entry points and dynamic callers.",
+    ),
+    "stale-ignore": (
+        "Review Complexipy ignore directive",
+        "The score without this directive is within the configured limit.",
     ),
     "indirection": ("Forwarded call", "Inspect the wrapper's arguments, decorators and callers."),
     "defensive": ("Defensive control flow", "Inspect the indicated validation and recovery paths."),
@@ -50,13 +54,15 @@ LABELS = {
     ),
 }
 EVIDENCE_LABELS = {
+    "scoreWithoutIgnore": "points without the ignore directive",
     "lines": "code lines",
     "publicGrowth": "new public definitions",
     "occurrences": "occurrences",
     "similarity": "similarity percent",
     "methods": "methods",
     "fields": "instance fields",
-    "overlappingPairs": "overlapping pairs",
+    "connectedPairs": "connected pairs",
+    "components": "groups",
     "totalPairs": "method pairs",
     "coupling": "observed coupling",
     "linkedCalls": "linked calls",
@@ -309,6 +315,14 @@ class Review:
                     ),
                 )
             yield from group("Accepted findings", (item for item in entries if item.get("accepted")))
+        yield from _section("Suppressed cognitive complexity", self.suppressions(scope, file))
+
+    def suppressions(self, scope: set[str], file: str | None) -> Iterable[str]:
+        for key, node in self.nodes.items():
+            if not node.get("complexitySuppression") or (scope and key not in scope):
+                continue
+            if not file or node.get("source", {}).get("path") == file:
+                yield _join(self.name(key), _location(node.get("source")), "Complexipy ignore directive")
 
     def definitions(self, scope: set[str]) -> Iterable[str]:
         for method, title in (("added", "Added"), ("removed", "Removed"), ("move", "Moved")):
@@ -340,6 +354,12 @@ class Review:
                 name, self.measurement(subject, metric, value), status if status != "complete" else ""
             )
 
+    def unscored(self) -> Iterable[str]:
+        for key, node in self.nodes.items():
+            status = self.health.get("observations", {}).get(key, {}).get("cognitive", {}).get("status")
+            if status == "unknown" and node["kind"] in ("function", "method"):
+                yield _join("Unscored cognitive complexity", self.name(key), _location(node.get("source")))
+
     def gaps(self, observations: Row) -> Iterable[str]:
         if not graph_complete(self.health["point"]):
             yield "The import and reference graph is incomplete."
@@ -353,6 +373,7 @@ class Review:
             yield "No mapped line coverage for this scope."
         if self.health["gaps"]:
             yield f"{len(self.health['gaps'])} recorded quality evidence gaps."
+            yield from self.unscored()
         if self.changes.get("gaps"):
             yield f"{len(self.changes['gaps'])} recorded comparison notices or evidence gaps."
 

@@ -9,7 +9,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
-from .graph import KINDS, Row
+from .graph import KINDS, Graph, Row, legacy_subject
 from .inventory import matches
 from .measure import LOCAL_METRICS, LOWER_IS_WORSE
 
@@ -101,15 +101,17 @@ def _exception(entry: Row) -> bool:
     return True
 
 
-def acceptance(policy: Row, rule: str, node: Row) -> str | None:
+def acceptance(policy: Row, rule: str, node: Row, graph: Graph) -> str | None:
     for entry in policy["exceptions"]:
         if entry["rule"] != rule:
             continue
         if entry.get("expiry") and _expiry(entry["expiry"]) <= datetime.now(UTC):
             continue
         subject = entry["subject"]
-        if subject in (node["id"], node["qualifiedName"]) or (
-            "source" in node and matches(node["source"]["path"], [subject])
+        if (
+            subject in (node["id"], node["qualifiedName"])
+            or ("source" in node and matches(node["source"]["path"], [subject]))
+            or (subject not in graph.qualified_names and legacy_subject(node, graph.nodes, subject))
         ):
             return entry["reason"]
     return None

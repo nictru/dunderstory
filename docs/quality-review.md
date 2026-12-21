@@ -29,20 +29,24 @@ The layer selector switches to the complexity map. Health displays absolute valu
 | Cyclomatic complexity | One plus observed decisions including conditionals, loops, exception handlers, assertions, short-circuit junctions, comprehension generators and filters, and non-default or guarded match arms. Default limits are 10 and 20. |
 | Code lines, nesting, parameters | Token-bearing lines excluding comments and docstrings, maximum control depth, and parameter slots excluding an identifiable receiver. Default callable limits are 50/100, 3/5 and 5/8. |
 | Maintainability | File-level estimate using 100 × (171 − 5.2 ln V − 0.23 G − 16.2 ln L) / 171 clamped to 0–100. V is token count times log₂ of distinct tokens, G is file decision complexity and L is code lines. Degenerate inputs are unavailable. |
-| Dependencies and dependents | Distinct observed outgoing and incoming neighbors. The graph records imports, calls, inheritance, type references and uses. Dynamic dispatch and external libraries can hide paths. |
-| Cycles and inheritance | Strongly connected groups of internal imports with example paths, and the longest resolved internal base chain. External bases can make the depth incomplete. |
-| Cohesion | Percent of eligible method pairs sharing a directly accessed instance field. Constructors and methods with no identifiable receiver are excluded where detected. |
-| Duplicated lines | Distinct covered line ranges in bounded comparisons of bodies and statement windows. Structured hashes ignore layout. Normalized matches also account for renamed local variables. Similarity is a heuristic. |
+| Dependencies and dependents | Distinct observed outgoing and incoming neighbors. Passing a function as a callback counts as a use. Calls from nested functions and comprehensions belong to their enclosing definition. Overrides of referenced internal hooks are excluded from unused-helper candidates without adding speculative calls to the graph. |
+| Cycles and inheritance | Cycles use internal imports that can run during module loading, including class bodies. Imports inside functions or under resolved `TYPE_CHECKING` guards stay visible in Relationships and Impact. Inheritance depth uses the longest resolved internal base chain. External bases can make it incomplete. |
+| Cohesion | Percent of instance method pairs connected directly or transitively through shared fields or calls within the class. Two entry points calling the same helper belong to one group. Constructors, static methods, class methods and properties represented as attributes are excluded. |
+| Duplicated lines | Distinct covered lines in matching bodies and statement windows. Imports, import-only guards and module logger setup break windows. Overlapping or adjacent matches at the same set of locations form one finding with the full ranges. Normalized matches account for renamed local variables. |
 | Public surface | Visible definitions based on static visibility. Changes can flag altered public parameter shapes and newly exposed members. External compatibility still needs review. |
 | Recent changes | File touches in up to 30 relevant first-parent commits. Selecting the layer requests Git history. Renames count as touches to the old and new paths. |
 | Coverage | Covered lines divided by executable lines from an existing report. Inspect the status and denominator. |
 | Findings | Unsuppressed measured findings in the region. Candidates remain separate. |
+
+An explicit Complexipy ignore appears as **Suppressed**. Dunderstory excludes it from peak and total complexity and continues to evaluate other metrics. A changed suppression can make aggregate deltas incomparable. Enable `stale-ignore` in `dunderstory.quality.enabledRules` to review directives whose unsuppressed scores would be within the current warning limit.
 
 Exact identities use file, owner, kind and name. A unique matching file or substantial structural fingerprint can identify a move. Ambiguous matches stay uncertain. A removal is separate from a resolved finding. Missing, unreadable or changed input can prevent a comparison even where individual file measurements remain available.
 
 ## History and local data
 
 **Timeline** loads up to 30 relevant first-parent commits on demand. Select a bar or use the slider. The earliest point is on the left. **Dates…** accepts `YYYY-MM-DD to YYYY-MM-DD` and lists up to 300 matching points. Cancel stops pending work. Select **Saved work** to return. Historical points are read-only and cannot jump into today's source. A historical comparison initially uses the preceding loaded point if available.
+
+Version 0.4.1 refreshes cached Git measurements on demand. Checkpoints created with earlier metric or relationship definitions remain readable, with incompatible comparisons marked unavailable.
 
 A non-Git workspace supports Health and named checkpoints. The containing workspace folder caps analysis, including when Git has a larger checkout. On SSH, WSL and Dev Containers the workspace host runs the scanner and holds the local storage. The extension does not run project code, tests or language models.
 

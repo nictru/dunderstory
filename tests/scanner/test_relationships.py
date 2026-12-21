@@ -11,7 +11,7 @@ def relationships(root, files):
         path.write_text(code, encoding="utf-8")
     snapshot = Project.open(root).capture()["snapshot"]
     assert snapshot["issues"] == []
-    names = {node["id"]: node["qualifiedName"].split(".", 1)[-1] for node in snapshot["nodes"]}
+    names = {node["id"]: node["qualifiedName"] for node in snapshot["nodes"]}
     resolved = {
         (names[edge["source"]], names[edge["target"]], edge["kind"]): edge["line"]
         for edge in snapshot["relationships"]
@@ -45,14 +45,14 @@ def test_src_layout_package_reexports_relative_imports_and_aliases(tmp_path):
         },
     )
     assert edges == {
-        ("src.shop", "src.shop.accounts", "import"): 1,
-        ("src.shop", "src.shop.helpers", "import"): 2,
-        ("src.shop.report.export", "src.shop", "import"): 1,
-        ("src.shop.report.export", "src.shop.helpers", "import"): 2,
-        ("src.shop.report.export", "src.shop.accounts", "import"): 3,
-        ("src.shop.report.export.export", "src.shop.accounts.Account", "type"): 6,
-        ("src.shop.report.export.export", "src.shop.helpers.clean", "call"): 7,
-        ("src.shop.report.export.export", "src.shop.accounts.Account", "call"): 8,
+        ("shop", "shop.accounts", "import"): 1,
+        ("shop", "shop.helpers", "import"): 2,
+        ("shop.report.export", "shop", "import"): 1,
+        ("shop.report.export", "shop.helpers", "import"): 2,
+        ("shop.report.export", "shop.accounts", "import"): 3,
+        ("shop.report.export.export", "shop.accounts.Account", "type"): 6,
+        ("shop.report.export.export", "shop.helpers.clean", "call"): 7,
+        ("shop.report.export.export", "shop.accounts.Account", "call"): 8,
     }
 
 
@@ -141,6 +141,7 @@ def test_shadowed_or_dynamic_calls_and_import_name_collisions(tmp_path):
         ("shadow.calls", "library.api.Worker", "call"): 9,
         ("shadow.replaced", "library.api.Worker", "call"): 16,
         ("shadow.qualified", "library.api.task", "call"): 20,
+        ("shadow.nested", "library.other.task", "call"): 24,
     }
 
 
@@ -165,13 +166,13 @@ def test_selected_package_imports_cycles_and_top_level_calls(tmp_path):
         },
     )
     assert edges == {
-        ("shop", "records", "import"): 1,
-        ("records", "operations", "import"): 1,
-        ("records.store", "operations.prepare", "call"): 3,
-        ("operations", "records", "import"): 1,
-        ("operations.prepare", "records.store", "call"): 3,
-        ("operations", "operations.prepare", "call"): 4,
-        ("operations.Report", "operations.prepare", "call"): 6,
+        ("shop", "shop.records", "import"): 1,
+        ("shop.records", "shop.operations", "import"): 1,
+        ("shop.records.store", "shop.operations.prepare", "call"): 3,
+        ("shop.operations", "shop.records", "import"): 1,
+        ("shop.operations.prepare", "shop.records.store", "call"): 3,
+        ("shop.operations", "shop.operations.prepare", "call"): 4,
+        ("shop.operations.Report", "shop.operations.prepare", "call"): 6,
     }
 
 
@@ -220,7 +221,117 @@ def test_explicit_self_import_and_relative_import_in_renamed_package(tmp_path):
             "user.py": "from .helper import helper\nhelper()",
         },
     )
-    assert ("user", "helper.helper", "call") in edges
+    assert ("renamed package.user", "renamed package.helper.helper", "call") in edges
     assert relationships(tmp_path / "plain", {"module.py": "import module"}) == {
         ("module", "module", "import"): 1
     }
+
+
+def test_nested_calls_and_values_keep_the_enclosing_owner_and_lexical_shadowing(tmp_path):
+    edges = relationships(
+        tmp_path,
+        {
+            "refs.py": """
+                def _called(v): return v
+                def _callback(v): return v
+                def _key(v): return v
+                def _shadow(v): return v
+                def _iter(): return []
+                def _filter(v): return v
+                def outer(values):
+                    with context():
+                        async def inner(_shadow):
+                            return _called(_shadow())
+                    return sorted(map(_callback, values), key=_key)
+                def consume():
+                    return {_called(v) for _shadow in _iter() for v in _shadow() if _filter(v)}
+                def deferred():
+                    return lambda _shadow: _called(_shadow())
+            """,
+        },
+    )
+    assert edges == {
+        ("refs.outer", "refs._called", "call"): 10,
+        ("refs.outer", "refs._callback", "use"): 11,
+        ("refs.outer", "refs._key", "use"): 11,
+        ("refs.consume", "refs._iter", "call"): 13,
+        ("refs.consume", "refs._called", "call"): 13,
+        ("refs.consume", "refs._filter", "call"): 13,
+        ("refs.deferred", "refs._called", "call"): 15,
+    }
+
+
+def test_nested_receivers_and_value_edges_dont_double_count_calls(tmp_path):
+    edges = relationships(
+        tmp_path,
+        {
+            "a.py": """
+        class Client:
+            def _go(self): pass
+            def start(self):
+                def inner():
+                    return self._go()
+                register(self._go)
+                return inner
+        def run():
+            return Client()._go()
+    """
+        },
+    )
+    assert edges == {
+        ("a.Client.start", "a.Client._go", "call"): 5,
+        ("a.Client.start", "a.Client._go", "use"): 6,
+        ("a.run", "a.Client", "call"): 9,
+        ("a.run", "a.Client._go", "call"): 9,
+    }
+
+
+def test_nested_classes_globals_and_shadowed_method_references(tmp_path):
+    edges = relationships(
+        tmp_path,
+        {
+            "refs.py": """
+        def _global(): pass
+        def _inside(): pass
+        def _decorate(cls): return cls
+        def outer(_global):
+            @_decorate
+            class Inner:
+                def run(self): return _inside()
+            def inner():
+                global _global
+                return _global()
+            return Inner, inner
+        class Client:
+            def _hook(self): pass
+            def callbacks(self, handlers):
+                self._hook = handlers[0]
+                def replaced(): self._hook()
+                return replaced
+            def shadowed(self, handlers):
+                return [self._hook() for self._hook in handlers]
+    """
+        },
+    )
+    assert edges == {
+        ("refs.outer", "refs._global", "call"): 10,
+        ("refs.outer", "refs._inside", "call"): 7,
+        ("refs.outer", "refs._decorate", "use"): 5,
+    }
+
+
+def test_imported_guard_is_evaluated_at_the_point_of_use(tmp_path):
+    edges = relationships(
+        tmp_path,
+        {
+            "a.py": """
+            from z import tc
+            if tc:
+                from model import Data
+            def run(item: 'Data'): return item
+        """,
+            "model.py": "class Data: pass",
+            "z.py": "from typing import TYPE_CHECKING as tc",
+        },
+    )
+    assert ("a.run", "model.Data", "type") in edges

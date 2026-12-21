@@ -180,3 +180,21 @@ def test_complexipy_failure_does_not_lose_structure(tmp_path, monkeypatch):
     output = analyze_files(tmp_path, {"a.py": b"def f(): pass\n"})
     assert output["snapshot"]["issues"][0]["code"] == "complexity"
     assert output["snapshot"]["nodes"][-1]["name"] == "f"
+
+
+def test_only_explicit_complexipy_suppressions_are_marked(tmp_path):
+    result = analyze_files(
+        tmp_path,
+        {
+            "a.py": b"""def real(): return '# complexipy: ignore'
+@wrap
+def decorated(x):  # complexipy: ignore
+    if x: return x
+def live(): return None
+""",
+            "b.py": b"# complexipy: ignore\ndef ignored(): pass\ndef skipped(): pass\n",
+        },
+    )
+    functions = {n["name"]: n for n in result["snapshot"]["nodes"] if n["kind"] == "function"}
+    assert {k for k, n in functions.items() if n.get("complexitySuppression")} == {"decorated", "ignored"}
+    assert {k for k, n in functions.items() if "complexity" in n} == {"live", "real", "skipped"}

@@ -95,7 +95,7 @@ def _cycles(health: Row, graph: Graph) -> Iterator[Row]:
             "partial": not complete,
             "locations": list(locations.values()),
             "evidenceValues": {"modules": len(cycle["members"]), "edges": len(cycle["edges"])},
-            "reasons": ["Resolved internal imports form a directed cycle"],
+            "reasons": ["Resolved import-time dependencies form a directed cycle"],
         }
 
 
@@ -134,7 +134,7 @@ def _rank(health: Row, policy: Row, graph: Graph, findings: list[Row]) -> None:
         key, rule = item["id"], item["rule"]
         if policy["enabledRules"].get(rule) is False:
             continue
-        reason = acceptance(policy, rule, graph.nodes[key])
+        reason = acceptance(policy, rule, graph.nodes[key], graph)
         if reason:
             item.update(accepted=True, acceptanceReason=reason)
         _context(item, health, policy, fan_in, churn)
@@ -154,6 +154,29 @@ def _rank(health: Row, policy: Row, graph: Graph, findings: list[Row]) -> None:
         record(health, key, "findings", counts[key], status, provenance="Unsuppressed measured findings")
         if node["parentId"] is not None:
             counts[node["parentId"]] += counts[key]
+
+
+def _complexity_gap(health: Row, graph: Graph) -> str | None:
+    summary = health["summaries"][graph.point["snapshot"]["rootId"]]
+    if summary["measured"] >= summary["eligible"]:
+        return None
+    unscored = [
+        n
+        for n in graph.nodes.values()
+        if n["kind"] in CALLABLES and health["observations"][n["id"]]["cognitive"]["status"] == "unknown"
+    ]
+    examples = []
+    for node in unscored[:5]:
+        source = node.get("source")
+        location = f"{source['path']}:{source['startLine']} " if source else ""
+        examples.append(location + node["qualifiedName"])
+    if len(unscored) > len(examples):
+        examples.append(f"and {len(unscored) - len(examples)} more")
+    return (
+        f"Cognitive complexity available for {summary['measured']} of {summary['eligible']} eligible callables. "
+        + "Unscored · "
+        + ", ".join(examples)
+    )
 
 
 def evaluate(point: Row, policy: Row = DEFAULTS, graph: Graph | None = None) -> Row:
@@ -193,11 +216,8 @@ def evaluate(point: Row, policy: Row = DEFAULTS, graph: Graph | None = None) -> 
             *reviews,
         ],
     )
-    summary = health["summaries"].get(snapshot["rootId"])
-    if summary and summary["measured"] < summary["eligible"]:
-        gaps.append(
-            f"Cognitive complexity available for {summary['measured']} of {summary['eligible']} detected callables."
-        )
+    if gap := _complexity_gap(health, graph):
+        gaps.append(gap)
     if "coverage" in policy["thresholds"] and policy["enabledRules"].get("coverage", True):
         missing = sum(
             point["coverage"].get(key, {}).get("status") != "verified"

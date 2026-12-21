@@ -57,7 +57,7 @@ export const metrics = [
 export type Metric = (typeof metrics)[number];
 export type Measures = Partial<Record<Metric, number>>;
 export interface Observation {
-  status: "complete" | "partial" | "unknown" | "stale" | "notApplicable";
+  status: "complete" | "partial" | "unknown" | "stale" | "notApplicable" | "suppressed";
   numerator?: number;
   denominator?: number;
   reason?: string;
@@ -101,7 +101,14 @@ export interface Health {
   observations?: Record<string, Partial<Record<Metric, Observation>>>;
   summaries?: Record<
     string,
-    { eligible: number; measured: number; over: number; files: number; lineFiles: number }
+    {
+      eligible: number;
+      measured: number;
+      suppressed?: number;
+      over: number;
+      files: number;
+      lineFiles: number;
+    }
   >;
   cycles?: Cycle[];
   testIds?: string[];

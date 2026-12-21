@@ -153,7 +153,7 @@ export class Dunderstory {
 
   async get(signal: AbortSignal, commit?: string, date?: string): Promise<Point> {
     if (!commit) return (await this.saved({ signal }, false)).point;
-    const key = "git-" + digest(JSON.stringify([this.population, commit, this.prior?.grammar, "native-1"]));
+    const key = "git-" + digest(JSON.stringify([this.population, commit, this.prior?.grammar, "native-2"]));
     const cached = await this.store?.load(key).catch(() => undefined);
     signal.throwIfAborted();
     if (cached?.point.id === commit && cached.point.population === this.population) return cached.point;

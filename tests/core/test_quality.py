@@ -305,6 +305,18 @@ def test_tiny_moves_and_changed_populations_are_uncertain_but_exact_file_moves_r
     assert not any(m["method"] in ("removed", "added") for m in changed["matches"])
 
 
+def test_previous_checkpoint_cannot_claim_metric_or_graph_improvements():
+    before = point([SHOP, function("checkout", 21)], {"checkout": fact("old")})
+    after = point([SHOP, function("checkout", 9)], {"checkout": fact("new")})
+    before.update(metricVersion="1", resolution="1")
+    after.update(metricVersion="2", resolution="2")
+    changes = compare(evaluate(before), evaluate(after))
+    assert not changes["deltas"] and "edgeChanges" not in changes
+    assert not changes["improvements"]
+    assert any("Metric definitions changed" in gap for gap in changes["gaps"])
+    assert any("Relationship resolution version changed" in gap for gap in changes["gaps"])
+
+
 def test_current_policy_for_both_points_and_no_unverified_deltas():
     before = point([SHOP, function("checkout", 21)], {"checkout": fact("old")})
     after = point([SHOP, function("checkout", 9)], {"checkout": fact("new")})

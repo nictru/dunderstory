@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass, field
-from pathlib import PurePosixPath
 from typing import Any, TypeAlias
 
 ModuleName: TypeAlias = tuple[str, ...]
 Position: TypeAlias = tuple[int, int]
 Definition: TypeAlias = ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+IMPORT_ORDER = ("runtime", "deferred", "type-only")
 
 
 @dataclass(frozen=True)
@@ -55,6 +55,35 @@ class Scope:
     parent: Scope | None = None
     bindings: dict[str, Binding] = field(default_factory=dict)
     declarations: set[str] = field(default_factory=set)
+    lexical_kind: str | None = None
+    globals: set[str] = field(default_factory=set)
+
+    @property
+    def kind(self) -> str:
+        return self.lexical_kind or self.owner.kind
+
+    def enclosing(self) -> Scope | None:
+        return self.parent if self.kind == "class" else self
+
+    def lookup_parent(self, name: str) -> Scope | None:
+        if name in self.declarations:
+            return None
+        parent = self.parent
+        if name in self.globals:
+            while parent and parent.parent:
+                parent = parent.parent
+        return parent
+
+    def assignment_scope(self, parts: tuple[str, ...]) -> Scope:
+        scope = self
+        if not parts:
+            return scope
+        name = ".".join(parts)
+        while scope.parent and name not in scope.bindings and parts[0] not in scope.bindings:
+            if parts[0] in scope.declarations or name in scope.declarations:
+                break
+            scope = scope.parent
+        return scope
 
 
 def position(node: ast.expr | ast.stmt | ast.arg | ast.ExceptHandler) -> Position:
@@ -162,7 +191,7 @@ class Bindings(ast.NodeVisitor):
             value = node.value if isinstance(node.value, ast.Call) else None
             self.target(node.target, node, value)
             self.visit(node.value)
-        elif self.scope.owner.kind in {"function", "method"} and isinstance(node.target, ast.Name):
+        elif self.scope.kind in {"function", "method"} and isinstance(node.target, ast.Name):
             self.scope.declarations.add(node.target.id)
 
     def visit_AugAssign(self, node: ast.AugAssign) -> None:
@@ -177,11 +206,8 @@ class Bindings(ast.NodeVisitor):
         self.bind(node.target.id, None, node)
         self.visit(node.value)
 
-    def visit_Global(self, node: ast.Global | ast.Nonlocal) -> None:
-        for name in node.names:
-            self.bind(name, None, node)
-
-    visit_Nonlocal = visit_Global
+    def visit_Global(self, node: ast.Global) -> None:
+        self.scope.globals.update(node.names)
 
     def visit_For(self, node: ast.For | ast.AsyncFor) -> None:
         self.target(node.target, node)
@@ -215,13 +241,17 @@ class Bindings(ast.NodeVisitor):
         self.visit(node.test)
         conditional, type_only = self.conditional, self.type_only
         self.conditional = True
-        test = self.resolver.value(self.scope, node.test, position(node.test), type_only=True)
-        self.type_only = type_only or test == TypingForm("TYPE_CHECKING")
+        test = self.resolver.runtime_condition(self.scope, node.test)
+        if test is not None:
+            # Preserve what this guard meant before any later reassignment.
+            self.resolver.guards[node] = test
+        self.type_only = type_only or test is False
         for child in node.body:
             self.visit(child)
-        self.type_only = type_only
+        self.type_only = type_only or test is True
         for child in node.orelse:
             self.visit(child)
+        self.type_only = type_only
         self.conditional = conditional
 
     def generic_visit(self, node: ast.AST) -> None:
@@ -247,20 +277,20 @@ class Bindings(ast.NodeVisitor):
 
 
 class Resolver:
-    def __init__(self, nodes: list[dict[str, Any]], trees: dict[str, ast.Module]):
-        self.edges: dict[tuple[str, str, str], int] = {}
+    def __init__(self, nodes: list[dict[str, Any]], module_names: dict[str, ModuleName]):
+        self.edges: dict[tuple[str, str, str], tuple[int, int]] = {}
         self.definitions: dict[tuple[str, str, str, int], Symbol] = {}
         self.modules: dict[ModuleName, Scope | None] = {}
         self.module_scopes: dict[str, Scope] = {}
         self.classes: dict[str, Scope] = {}
-        self.active_bindings: set[tuple[str, str]] = set()
+        self.guards: dict[ast.If, bool] = {}
+        self.single_bases: dict[str, str] = {}
+        self.base_expressions: dict[str, tuple[Scope, ast.expr]] = {}
+        self.pending_modules: dict[str, list[ast.stmt]] = {}
+        self.active_bindings: set[tuple[int, str]] = set()
         self.namespaces: set[ModuleName] = set()
         root = next((node for node in nodes if node["parentId"] is None), None)
-        root_package = (root["name"],) if root and root["kind"] == "package" else ()
-        src_package = root and any(
-            node["kind"] == "package" and node["name"] == "src" and node["parentId"] == root["id"]
-            for node in nodes
-        )
+        root_package = bool(root and root["kind"] == "package")
         for node in nodes:
             source = node.get("source")
             if not source:
@@ -271,23 +301,17 @@ class Resolver:
                 key = (node["parentId"], node["name"], symbol.kind, source["startLine"])
                 self.definitions[key] = symbol
                 continue
-            if path not in trees:
+            if path not in module_names:
                 continue
-            self._register_module(path, symbol, root_package, bool(src_package))
+            self._register_module(path, symbol, module_names[path], root_package)
 
-    def _register_module(
-        self, path: str, symbol: Symbol, root_package: ModuleName, src_package: bool
-    ) -> None:
-        parts = PurePosixPath(path).with_suffix("").parts
-        if not root_package and not src_package and parts[:1] == ("src",) and len(parts) > 1:
-            parts = parts[1:]
-        name = root_package + (parts[:-1] if symbol.kind == "package" else parts)
+    def _register_module(self, path: str, symbol: Symbol, name: ModuleName, root_package: bool) -> None:
         scope = Scope(symbol, name if symbol.kind == "package" else name[:-1])
         self.module_scopes[path] = scope
         # Relative imports still work inside a selected package whose checkout
         # directory contains spaces or a hyphen. Absolute Python names cannot
         # accidentally match that non-identifier prefix.
-        if all(part.isidentifier() for part in name[len(root_package) :]):
+        if all(part.isidentifier() for part in name[int(root_package) :]):
             self.modules[name] = scope if name not in self.modules else None
             self.namespaces.update(name[:end] for end in range(1, len(name)))
 
@@ -295,7 +319,7 @@ class Resolver:
         if isinstance(node, ast.ClassDef):
             kind = "class"
         else:
-            kind = "method" if scope.owner.kind == "class" else "function"
+            kind = "method" if scope.kind == "class" else "function"
         line = node.decorator_list[0].lineno if node.decorator_list else node.lineno
         return self.definitions.get((scope.owner.id, node.name, kind, line))
 
@@ -312,16 +336,34 @@ class Resolver:
                     return False
         return True
 
-    def emit(self, source: Symbol, target: Symbol | None, kind: str, line: int) -> None:
+    def emit(
+        self, source: Symbol, target: Symbol | None, kind: str, line: int, context: str = "runtime"
+    ) -> None:
         if target is None:
             return
         key = (source.id, target.id, kind)
-        self.edges[key] = min(line, self.edges.get(key, line))
+        # A real eager import takes precedence over a type-only or local one,
+        # even when it appears later in the file. Keep the matching source line.
+        evidence = IMPORT_ORDER.index(context), line
+        self.edges[key] = min(evidence, self.edges.get(key, evidence))
 
-    def emit_import(self, scope: Scope, module: ModuleName, line: int) -> None:
+    def emit_import(self, scope: Scope, module: ModuleName, line: int, context: str) -> None:
         target = self.modules.get(module) if self.module_exists(module) else None
         if target:
-            self.emit(scope.owner, target.owner, "import", line)
+            self.emit(scope.owner, target.owner, "import", line, context)
+
+    def runtime_condition(self, scope: Scope, test: ast.expr) -> bool | None:
+        """Only fold guards whose outcome follows from a resolved TYPE_CHECKING binding."""
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            result = self.runtime_condition(scope, test.operand)
+            return None if result is None else not result
+        if isinstance(test, ast.BoolOp):
+            decisive = isinstance(test.op, ast.Or)
+            if any(self.runtime_condition(scope, part) is decisive for part in test.values):
+                return decisive
+        if self.value(scope, test, position(test), type_only=True) == TypingForm("TYPE_CHECKING"):
+            return False
+        return None
 
     def typing_form(self, module: ModuleName, member: str) -> TypingForm | None:
         if module not in self.modules and module in {("typing",), ("typing_extensions",)}:
@@ -333,7 +375,9 @@ class Resolver:
         if not self.module_exists(module):
             return self.typing_form(module, member)
         scope = self.modules.get(module)
-        if scope and member in scope.bindings and (scope.owner.id, member) not in self.active_bindings:
+        if scope:
+            self.index_module(scope)
+        if scope and member in scope.bindings and (id(scope), member) not in self.active_bindings:
             return self.name(scope, member, None, type_only)
         child = (*module, member)
         if self.module_exists(child):
@@ -346,7 +390,7 @@ class Resolver:
             return None
         if isinstance(value, (Symbol, ModuleRef, TypingForm)):
             return value
-        key = (scope.owner.id, name)
+        key = (id(scope), name)
         if value is None or key in self.active_bindings or len(self.active_bindings) >= 32:
             return None
         self.active_bindings.add(key)
@@ -367,13 +411,14 @@ class Resolver:
             if binding is not None:
                 if at is None or at >= binding.after:
                     return self.bound(scope, name, binding, type_only)
-                if scope.owner.kind != "class" or at >= binding.first:
+                if scope.kind != "class" or at >= binding.first:
                     return None
-            if name in scope.declarations or scope.parent is None:
+            parent = scope.lookup_parent(name)
+            if parent is None:
                 return None
-            if scope.owner.kind in {"method", "function"}:
+            if scope.kind in {"method", "function"}:
                 at = None
-            scope = scope.parent
+            scope = parent
 
     def value(
         self, scope: Scope, expr: ast.expr, at: Position | None, type_only: bool = False
@@ -392,26 +437,52 @@ class Resolver:
         self, scope: Scope, expr: ast.Attribute, at: Position | None, type_only: bool
     ) -> Value | None:
         base = self.value(scope, expr.value, at, type_only)
-        qualified = ".".join(dotted(expr))
-        assigned = scope.bindings.get(qualified)
-        if assigned is not None and (at is None or at >= assigned.after):
-            if isinstance(base, Symbol) and base.instance:
-                return self.bound(scope, qualified, assigned, type_only)
+        parts = dotted(expr)
+        qualified = ".".join(parts)
+        owner = scope.assignment_scope(parts)
+        if qualified in owner.declarations:
             return None
-        if isinstance(base, ModuleRef) and self.module_exists(base.name):
-            child = (*base.name, expr.attr)
+        assigned = owner.bindings.get(qualified)
+        if assigned is not None and (at is None or owner is not scope or at >= assigned.after):
+            if isinstance(base, Symbol) and base.instance:
+                return self.bound(owner, qualified, assigned, type_only)
+            return None
+        if isinstance(base, ModuleRef):
+            return self.module_member(base, expr.attr, type_only)
+        if isinstance(base, Symbol) and base.kind == "class":
+            return self.class_member(base.id, expr.attr, type_only)
+        return None
+
+    def module_member(self, base: ModuleRef, name: str, type_only: bool) -> Value | None:
+        if self.module_exists(base.name):
+            child = (*base.name, name)
             if child in base.loaded and self.module_exists(child):
                 return ModuleRef(child, base.loaded)
             module = self.modules.get(base.name)
-            if module and expr.attr in module.bindings:
-                return self.name(module, expr.attr, None, type_only)
-        if isinstance(base, ModuleRef):
-            return self.typing_form(base.name, expr.attr)
-        if isinstance(base, Symbol) and base.kind == "class":
-            class_scope = self.classes.get(base.id)
-            if class_scope and expr.attr in class_scope.bindings:
-                return self.bound(class_scope, expr.attr, class_scope.bindings[expr.attr], type_only)
+            if module:
+                self.index_module(module)
+                if name in module.bindings:
+                    return self.name(module, name, None, type_only)
+        return self.typing_form(base.name, name)
+
+    def class_member(self, key: str, name: str, type_only: bool) -> Value | None:
+        # Follow only unambiguous, resolved internal single inheritance.
+        seen = set()
+        while key in self.classes and key not in seen:
+            seen.add(key)
+            scope = self.classes[key]
+            if name in scope.bindings:
+                return self.bound(scope, name, scope.bindings[name], type_only)
+            if key not in self.single_bases:
+                break
+            key = self.single_bases[key]
         return None
+
+    def index_module(self, scope: Scope) -> None:
+        # A guard may be re-exported by a module later in directory order.
+        body = self.pending_modules.pop(scope.owner.id, None)
+        if body is not None:
+            self.index(scope, body)
 
     def index(self, scope: Scope, body: list[ast.stmt]) -> None:
         visitor = Bindings(self, scope)
@@ -423,36 +494,84 @@ class Resolver:
             node = pending.pop()
             if isinstance(node, ast.ClassDef):
                 symbol = self.definition(scope, node)
-                if symbol:
-                    parent = scope.parent if scope.owner.kind == "class" else scope
-                    inner = Scope(symbol, scope.package, parent)
-                    self.classes[symbol.id] = inner
-                    self.index(inner, node.body)
+                if not symbol:
+                    continue
+                inner = Scope(symbol, scope.package, scope.enclosing())
+                self.classes[symbol.id] = inner
+                if len(node.bases) == 1:
+                    self.base_expressions[symbol.id] = scope, node.bases[0]
+                self.index(inner, node.body)
             elif not isinstance(node, (ast.expr, ast.FunctionDef, ast.AsyncFunctionDef)):
                 pending.extend(ast.iter_child_nodes(node))
 
     def resolve(self, trees: dict[str, ast.Module]) -> list[dict[str, Any]]:
-        for path, scope in self.module_scopes.items():
-            self.index(scope, trees[path].body)
+        self.pending_modules = {scope.owner.id: trees[p].body for p, scope in self.module_scopes.items()}
+        for scope in self.module_scopes.values():
+            self.index_module(scope)
+        for key, (scope, base) in self.base_expressions.items():
+            expr = base.value if isinstance(base, ast.Subscript) else base
+            value = self.value(scope, expr, position(base))
+            if isinstance(value, Symbol) and value.kind == "class" and not value.instance:
+                self.single_bases[key] = value.id
         for path, scope in self.module_scopes.items():
             tree = trees[path]
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    for alias in node.names:
-                        self.emit_import(scope, tuple(alias.name.split(".")), node.lineno)
-                elif isinstance(node, ast.ImportFrom) and (module := import_base(scope, node)):
-                    for alias in node.names:
-                        value = self.from_member(module, alias.name, type_only=True)
-                        child = (*module, alias.name)
-                        is_submodule = isinstance(value, ModuleRef) and value.name == child
-                        target = child if is_submodule else module
-                        if self.modules.get(target) is not scope:
-                            self.emit_import(scope, target, node.lineno)
             Relationships(self, scope).visit(tree)
+            Imports(self, scope).visit(tree)
         return [
-            {"source": source, "target": target, "kind": kind, "line": line}
-            for (source, target, kind), line in sorted(self.edges.items())
+            {
+                "source": source,
+                "target": target,
+                "kind": kind,
+                "line": line,
+                **({"importContext": IMPORT_ORDER[context]} if context else {}),
+            }
+            for (source, target, kind), (context, line) in sorted(self.edges.items())
         ]
+
+
+class Imports(ast.NodeVisitor):
+    """Keep design dependencies, but distinguish imports executed at module load."""
+
+    def __init__(self, resolver: Resolver, module: Scope):
+        self.resolver = resolver
+        self.module = module
+        self.context = "runtime"
+
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            self.resolver.emit_import(self.module, tuple(alias.name.split(".")), node.lineno, self.context)
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        if module := import_base(self.module, node):
+            for alias in node.names:
+                value = self.resolver.from_member(module, alias.name, type_only=True)
+                child = (*module, alias.name)
+                target = child if isinstance(value, ModuleRef) and value.name == child else module
+                if self.resolver.modules.get(target) is not self.module:
+                    self.resolver.emit_import(self.module, target, node.lineno, self.context)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        previous = self.context
+        if previous == "runtime":
+            self.context = "deferred"
+        for child in node.body:
+            self.visit(child)
+        self.context = previous
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_If(self, node: ast.If) -> None:
+        previous = self.context
+        result = self.resolver.guards.get(node)
+        for branch, runs in ((node.body, True), (node.orelse, False)):
+            self.context = "type-only" if result is not None and result != runs else previous
+            for child in branch:
+                self.visit(child)
+        self.context = previous
+
+    def generic_visit(self, node: ast.AST) -> None:
+        if not isinstance(node, ast.expr):
+            super().generic_visit(node)
 
 
 class Relationships(ast.NodeVisitor):
@@ -499,7 +618,7 @@ class Relationships(ast.NodeVisitor):
     def visit_reference(self, node: ast.Name | ast.Attribute) -> None:
         if isinstance(node.ctx, ast.Load):
             value = self.resolver.value(self.scope, node, position(node))
-            if isinstance(value, Symbol) and value.kind == "class" and not value.instance:
+            if isinstance(value, Symbol) and not value.instance:
                 self.emit(self.scope.owner, value, "use", node.lineno)
                 return
         self.generic_visit(node)
@@ -511,8 +630,8 @@ class Relationships(ast.NodeVisitor):
         target = self.resolver.value(self.scope, node.func, position(node))
         if isinstance(target, Symbol) and not target.instance:
             self.emit(self.scope.owner, target, "call", node.lineno)
-            if not dotted(node.func):
-                self.visit(node.func)
+            if isinstance(node.func, ast.Attribute) and not dotted(node.func):
+                self.visit(node.func.value)
         else:
             self.visit(node.func)
         for argument in node.args:
@@ -520,52 +639,85 @@ class Relationships(ast.NodeVisitor):
         for keyword in node.keywords:
             self.visit(keyword.value)
 
+    def class_scope(self, symbol: Symbol | None, node: ast.ClassDef) -> Scope:
+        if symbol:
+            return self.resolver.classes[symbol.id]
+        # A local class has Python scope but no box of its own.
+        scope = self.anonymous_scope("class")
+        collector = Bindings(self.resolver, scope)
+        for statement in node.body:
+            collector.visit(statement)
+        return scope
+
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         symbol = self.resolver.definition(self.scope, node)
-        if symbol is None:
-            return
+        for decorator in node.decorator_list:
+            self.visit(decorator)
+        scope = self.class_scope(symbol, node)
         for base in node.bases:
             expr = base.value if isinstance(base, ast.Subscript) else base
             value = self.resolver.value(self.scope, expr, position(base))
-            if isinstance(value, Symbol) and value.kind == "class":
+            if symbol and isinstance(value, Symbol) and value.kind == "class":
                 self.emit(symbol, value, "inherit", base.lineno)
             if isinstance(base, ast.Subscript):
-                self.annotation(base.slice, symbol, base.lineno)
-        inner = Relationships(self.resolver, self.resolver.classes[symbol.id])
+                self.annotation(base.slice, scope.owner, base.lineno)
+        inner = Relationships(self.resolver, scope)
         for statement in node.body:
             inner.visit(statement)
 
     def visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         symbol = self.resolver.definition(self.scope, node)
-        if symbol is None:
-            return
+        # Griffe omits nested functions. Resolve their own locals but attach
+        # their evidence to the enclosing definition shown in the map.
+        owner = symbol or self.scope.owner
+        for expr in node.decorator_list:
+            self.visit(expr)
+        self.defaults(node.args)
         params = arguments(node.args)
         for arg in params:
             if arg.annotation:
-                self.annotation(arg.annotation, symbol, arg.annotation.lineno)
+                self.annotation(arg.annotation, owner, arg.annotation.lineno)
         if node.returns:
-            self.annotation(node.returns, symbol, node.returns.lineno)
-        is_method = self.scope.owner.kind == "class"
-        parent = self.scope.parent if is_method else self.scope
-        inner_scope = Scope(symbol, self.scope.package, parent)
-        collector = Bindings(self.resolver, inner_scope)
+            self.annotation(node.returns, owner, node.returns.lineno)
+        scope = (
+            Scope(symbol, self.scope.package, self.scope.enclosing()) if symbol else self.anonymous_scope()
+        )
+        self.function_bindings(node, scope)
+        inner = Relationships(self.resolver, scope)
+        for statement in node.body:
+            inner.visit(statement)
+
+    def function_bindings(self, node: ast.FunctionDef | ast.AsyncFunctionDef, scope: Scope) -> None:
+        collector = Bindings(self.resolver, scope)
         decorators = {name[-1] for decorator in node.decorator_list if (name := dotted(decorator))}
         positional = [*node.args.posonlyargs, *node.args.args]
+        is_method = self.scope.kind == "class" and self.scope.lexical_kind is None
         receiver = positional[0] if positional and is_method and "staticmethod" not in decorators else None
         receiver_value = Symbol(self.scope.owner.id, "class", instance="classmethod" not in decorators)
-        for arg in params:
+        for arg in arguments(node.args):
             collector.bind(arg.arg, receiver_value if arg is receiver else None, arg)
         for statement in node.body:
             collector.visit(statement)
-        inner = Relationships(self.resolver, inner_scope)
-        for statement in node.body:
-            inner.visit(statement)
 
     visit_FunctionDef = visit_function
     visit_AsyncFunctionDef = visit_function
 
+    def defaults(self, args: ast.arguments) -> None:
+        for expr in [*args.defaults, *args.kw_defaults]:
+            if expr is not None:
+                self.visit(expr)
+
+    def anonymous_scope(self, kind: str = "function") -> Scope:
+        return Scope(self.scope.owner, self.scope.package, self.scope.enclosing(), lexical_kind=kind)
+
     def visit_Lambda(self, node: ast.Lambda) -> None:
-        pass
+        self.defaults(node.args)
+        inner = self.anonymous_scope()
+        collector = Bindings(self.resolver, inner)
+        for arg in arguments(node.args):
+            collector.bind(arg.arg, None, arg)
+        collector.visit(node.body)
+        Relationships(self.resolver, inner).visit(node.body)
 
     def visit_comprehension_expression(
         self, node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
@@ -573,6 +725,24 @@ class Relationships(ast.NodeVisitor):
         # The first iterable runs in the surrounding scope. Later expressions
         # can shadow surrounding bindings with comprehension targets.
         self.visit(node.generators[0].iter)
+        scope = self.anonymous_scope()
+        for generator in node.generators:
+            scope.declarations.update(
+                ".".join(dotted(n))
+                for n in ast.walk(generator.target)
+                if isinstance(n, (ast.Name, ast.Attribute)) and isinstance(n.ctx, ast.Store)
+            )
+        inner = Relationships(self.resolver, scope)
+        for i, generator in enumerate(node.generators):
+            if i:
+                inner.visit(generator.iter)
+            for condition in generator.ifs:
+                inner.visit(condition)
+        if isinstance(node, ast.DictComp):
+            inner.visit(node.key)
+            inner.visit(node.value)
+        else:
+            inner.visit(node.elt)
 
     visit_ListComp = visit_comprehension_expression
     visit_SetComp = visit_comprehension_expression
@@ -580,5 +750,7 @@ class Relationships(ast.NodeVisitor):
     visit_GeneratorExp = visit_comprehension_expression
 
 
-def resolve_relationships(nodes: list[dict[str, Any]], trees: dict[str, ast.Module]) -> list[dict[str, Any]]:
-    return Resolver(nodes, trees).resolve(trees)
+def resolve_relationships(
+    nodes: list[dict[str, Any]], trees: dict[str, ast.Module], module_names: dict[str, ModuleName]
+) -> list[dict[str, Any]]:
+    return Resolver(nodes, module_names).resolve(trees)

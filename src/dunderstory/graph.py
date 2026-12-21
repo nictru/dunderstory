@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict, deque
 from collections.abc import Iterable, Iterator
+from functools import cached_property
 from typing import Any
 
 from .inventory import matches
@@ -13,6 +15,24 @@ CALLABLES = {"function", "method"}
 MODULES = {"package", "module"}
 PACKAGES = {"folder", "package"}
 KINDS = ("import", "inherit", "call", "type", "use")
+
+
+def legacy_subject(node: Row, nodes: dict[str, Row], query: str) -> bool:
+    """Allow 0.4.0 exceptions and saved queries using the old physical tree prefix."""
+    names = [node["name"]]
+    parent = node["parentId"]
+    while parent is not None:
+        names.append(nodes[parent]["name"])
+        parent = nodes[parent]["parentId"]
+    names.reverse()
+    if query == ".".join(names):
+        return True
+    if not query.startswith("[") or "source" not in node:
+        return False
+    path = node["source"]["path"]
+    if node["kind"] == "package":
+        path = path.rpartition("/")[0] or "."
+    return query == json.dumps([path, node["kind"], names], ensure_ascii=False, separators=(",", ":"))
 
 
 def inputs_complete(point: Row) -> bool:
@@ -107,8 +127,11 @@ class Graph:
                     index[key] = key
                 elif parent in index:
                     index[key] = index[parent]
+        self._index_edges(point["snapshot"].get("relationships", []))
+
+    def _index_edges(self, edges: list[Row]) -> None:
         previous = None
-        for edge in sorted(point["snapshot"].get("relationships", []), key=edge_order):
+        for edge in sorted(edges, key=edge_order):
             identity = edge_order(edge)
             source, target, kind, line = identity
             if previous == identity or source not in self.nodes or target not in self.nodes:
@@ -117,10 +140,19 @@ class Graph:
             self.edges.append(edge)
             self.incoming[target].append(edge)
             self.outgoing[source].append(edge)
-            if kind == "import" and source in self.modules and target in self.modules:
+            if (
+                kind == "import"
+                and "importContext" not in edge
+                and source in self.modules
+                and target in self.modules
+            ):
                 a, b = self.modules[source], self.modules[target]
                 self.imports[a].add(b)
                 self.import_evidence.setdefault((a, b), line)
+
+    @cached_property
+    def qualified_names(self) -> set[str]:
+        return {n["qualifiedName"] for n in self.nodes.values() if n["kind"] != "folder"}
 
     def coupling(self) -> dict[str, dict[str, dict[str, set[str]]]]:
         totals: dict[str, dict[str, dict[str, set[str]]]] = defaultdict(

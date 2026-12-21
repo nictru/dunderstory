@@ -170,3 +170,276 @@ def test_configured_coverage_gates_require_fresh_evidence(tmp_path, status):
     code = 1 if status == "verified" else 2
     result = data("health", tmp_path, "--fail-on", "high", code=code)
     assert result["gate"]["status"] == ("failed" if status == "verified" else "incomplete")
+
+
+def test_helpers_in_nested_expressions_and_callbacks_are_referenced(tree):
+    tree.write(
+        "src/pkg/refs.py",
+        """def _list(v): return v
+def _set(v): return v
+def _gen(v): return v
+def _dict(v): return v
+def _key(v): return v
+def _fn(v): return v
+def _nested(v): return v
+def _unused(v): return v
+
+def public(values):
+    def inner(v):
+        return _nested(v)
+    a = [_list(x) for x in values]
+    b = {_set(x) for x in values}
+    c = sum(_gen(x) for x in values)
+    d = {x: _dict(x) for x in values}
+    return sorted(map(_fn, values), key=_key), inner, a, b, c, d
+""",
+    )
+    result = data("health", tree.root)
+    subjects = {s["id"]: s["qualifiedName"] for s in result["subjects"]}
+    assert [subjects[f["id"]] for f in result["findings"] if f["rule"] == "unused"] == ["pkg.refs._unused"]
+    for target in ("_fn", "_key"):
+        paths = data("impact", target, tree.root, "--kind", "use")["paths"]
+        assert [path["name"] for path in paths] == ["pkg.refs.public"]
+
+
+def test_referenced_base_hooks_protect_only_real_overrides(tree):
+    tree.write(
+        "base.py",
+        """class Base:
+    def run(self, x): return self._hook(x)
+    def _hook(self, x): raise NotImplementedError
+    def _unused(self, x): pass
+class Intermediate(Base): pass
+""",
+    )
+    tree.write(
+        "impl.py",
+        """from base import Intermediate as Parent
+class Impl(Parent):
+    def _hook(self, x): return x + 1
+    def _unused(self, x): return x
+class Other:
+    def _hook(self, x): return x
+""",
+    )
+    health = data("health", tree.root)
+    names = {s["id"]: s["qualifiedName"] for s in health["subjects"]}
+    assert {names[f["id"]] for f in health["findings"] if f["rule"] == "unused"} == {
+        "base.Base._unused",
+        "impl.Impl._unused",
+        "impl.Other._hook",
+    }
+    # Possible dispatch is not a proven call to a specific implementation.
+    assert data("impact", "Impl._hook", tree.root)["paths"] == []
+
+
+@pytest.mark.parametrize(
+    ("source", "context"),
+    [
+        ("from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import pkg.a", "type-only"),
+        ("import typing as t\nif t.TYPE_CHECKING and enabled:\n    import pkg.a", "type-only"),
+        (
+            "from typing_extensions import TYPE_CHECKING as tc\nif not tc:\n    pass\nelse:\n    import pkg.a",
+            "type-only",
+        ),
+        (
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import pkg.a\nTYPE_CHECKING = True",
+            "type-only",
+        ),
+        (
+            "def work():\n    from typing import TYPE_CHECKING\n    if TYPE_CHECKING:\n        import pkg.a",
+            "type-only",
+        ),
+        ("def work():\n    from . import a", "deferred"),
+        ("async def work():\n    if enabled:\n        import pkg.a", "deferred"),
+        ("class Client:\n    def run(self):\n        import pkg.a", "deferred"),
+    ],
+)
+def test_non_eager_imports_remain_visible_without_failing_cycles(tree, source, context):
+    tree.write("src/pkg/__init__.py", "")
+    tree.write("src/pkg/a.py", "import pkg.b\n")
+    tree.write("src/pkg/b.py", source + "\n")
+    result = data("health", tree.root, "--fail-on", "high")
+    assert result["metrics"]["cycles"] == 0 and result["gate"]["status"] == "passed"
+    paths = data("impact", "pkg.a", tree.root, "--kind", "import")["paths"]
+    assert [(p["name"], p["via"][0]["importContext"]) for p in paths] == [("pkg.b", context)]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "class Client:\n    import pkg.a",
+        "if enabled:\n    import pkg.a",
+        "TYPE_CHECKING = True\nif TYPE_CHECKING:\n    import pkg.a",
+        "from typing import TYPE_CHECKING\nif not TYPE_CHECKING:\n    import pkg.a",
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import pkg.a\nimport pkg.a",
+        "def work():\n    import pkg.a\nimport pkg.a",
+    ],
+)
+def test_eager_import_evidence_wins_and_gate_still_fails(tree, source):
+    tree.write("src/pkg/a.py", "import pkg.b\n")
+    tree.write("src/pkg/b.py", source + "\n")
+    result = data("health", tree.root, "--fail-on", "high", code=1)
+    (cycle,) = [f for f in result["findings"] if f["rule"] == "cycle"]
+    assert cycle["evidence"] == "pkg.a → pkg.b → pkg.a"
+    assert cycle["locations"][1]["startLine"] == len(source.splitlines())
+
+
+def test_src_layout_names_exceptions_and_ids_are_checkout_independent(tmp_path):
+    ids = []
+    for folder in ("my-proj", "my-proj-feature"):
+        root = tmp_path / folder
+        pkg = root / "src/pkg"
+        pkg.mkdir(parents=True)
+        (pkg / "__init__.py").write_text("")
+        (pkg / "cycle_a.py").write_text("from .cycle_b import helper\nhelper()\n")
+        (pkg / "cycle_b.py").write_text("import pkg.cycle_a\ndef helper(): pass\n")
+        (root / "pyproject.toml").write_text(
+            '[[tool.dunderstory.exceptions]]\nrule="cycle"\nsubject="pkg.cycle_a"\nreason="tracked"\n'
+        )
+        result = data("health", root, "--fail-on", "high")
+        assert result["metrics"]["cycles"] == 1 and not result["findings"]
+        query = data("impact", "pkg.cycle_b.helper", root)
+        assert query["name"] == "pkg.cycle_b.helper" and query["paths"][0]["name"] == "pkg.cycle_a"
+        ids.append([row["id"] for row in result["subjects"]])
+    assert ids[0] == ids[1]
+
+
+@pytest.fixture
+def suppressed_tree(tree):
+    tree.write("pyproject.toml", LIMITS)
+    tree.write(
+        "src/pkg/review.py",
+        """def plain(x):
+    return 1 if x else 0
+
+def suppressed(x):  # complexipy: ignore
+    return 1 if x else 0
+
+class Worker:
+    # complexipy: ignore
+    def method(self): pass
+""",
+    )
+    tree.commit()
+    return tree
+
+
+@pytest.mark.parametrize("command", ["health", "diff", "report"])
+def test_suppressed_scores_are_explicit_and_omitted_from_totals(suppressed_tree, command):
+    result = data(command, suppressed_tree.root, "--fail-on", "high")
+    assert result["gate"]["status"] == "passed" and not result["gaps"]
+    assert result["metrics"]["cognitive"] == result["metrics"]["total"] == 1
+    functions = {row["qualifiedName"]: row for row in result["subjects"]}
+    for name in ("pkg.review.suppressed", "pkg.review.Worker.method"):
+        subject = functions[name]
+        for metric in ("cognitive", "total"):
+            assert metric not in subject["metrics"]
+            assert subject["observations"][metric]["status"] == "suppressed"
+
+
+@pytest.mark.parametrize(
+    ("fmt", "location"), [("text", "src/pkg/review.py:4"), ("markdown", "src/pkg/review.py lines 4–5")]
+)
+def test_suppressions_are_named(suppressed_tree, fmt, location):
+    output = run("health", suppressed_tree.root, "--format", fmt, "--fail-on", "high")
+    assert "Suppressed cognitive complexity" in output
+    assert "pkg.review.suppressed" in output and location in output
+
+
+@pytest.mark.parametrize("command", ["health", "diff"])
+def test_suppressions_do_not_block_unrelated_gates(suppressed_tree, command):
+    suppressed_tree.write("other.py", DEEP)
+    result = data(command, suppressed_tree.root, "--fail-on", "high", code=1)
+    assert result["gate"]["status"] == "failed" and not result["gaps"]
+
+
+def test_adding_ignore_does_not_fake_an_improvement_and_removing_it_exposes_debt(tree):
+    tree.write("pyproject.toml", LIMITS)
+    suppressed = DEEP.replace("def evaluate(x):", "def evaluate(x):  # complexipy: ignore")
+    tree.write("src/pkg/calc.py", DEEP + "def other(): pass\n")
+    tree.commit()
+    tree.write("src/pkg/calc.py", suppressed + "def other(): pass\n")
+    result = data("diff", tree.root, "--fail-on", "high")
+    assert not {"cognitive", "total", "findings"}.intersection(result["delta"])
+    assert not [row for row in result["findings"] if row["rule"] == "cognitive"]
+    tree.commit()
+    tree.write("src/pkg/calc.py", DEEP + "def other(): pass\n")
+    result = data("diff", tree.root, "--fail-on", "high", code=1)
+    assert [(f["rule"], f["category"]) for f in result["findings"]] == [("cognitive", "Regressions")]
+
+
+def test_unmatched_scores_are_located_and_still_make_the_gate_incomplete(tree, monkeypatch):
+    from types import SimpleNamespace
+
+    tree.write("src/pkg/worker.py", "class Worker:\n    def run(self): pass\n")
+    monkeypatch.setattr("dunderstory.scanner.code_complexity", lambda *a, **kw: SimpleNamespace(functions=[]))
+    result = data("health", tree.root, "--fail-on", "high", code=2)
+    assert result["gate"]["status"] == "incomplete"
+    assert any("src/pkg/worker.py:2" in g and "pkg.worker.Worker.run" in g for g in result["gaps"])
+    assert "src/pkg/worker.py:2" in run("health", tree.root)
+    assert "pkg.worker.Worker.run" in run("report", tree.root)
+
+
+def test_real_src_package_and_legacy_queries_and_exceptions(tree):
+    tree.write("src/__init__.py", "")
+    tree.write("src/work.py", DEEP)
+    tree.write(
+        "pyproject.toml",
+        LIMITS
+        + (
+            '[[tool.dunderstory.exceptions]]\nrule="cognitive"\nsubject="project.src.work.evaluate"\n'
+            'reason="existing local policy"\n'
+        ),
+    )
+    assert not data("health", tree.root, "--fail-on", "high")["findings"]
+    legacy_id = '["src/work.py","function",["project","src","work","evaluate"]]'
+    for name in ("src.work.evaluate", "project.src.work.evaluate", legacy_id):
+        assert data("impact", name, tree.root)["name"] == "src.work.evaluate"
+
+
+def test_exception_for_importable_name_wins_over_legacy_checkout_prefix(tree):
+    tree.write("work.py", "def _helper(): pass\n")
+    tree.write("project/work.py", "def _helper(): pass\n")
+    tree.write(
+        "pyproject.toml",
+        (
+            '[[tool.dunderstory.exceptions]]\nrule="unused"\nsubject="project.work._helper"\n'
+            'reason="only accept the package helper"\n'
+        ),
+    )
+    result = data("health", tree.root)
+    assert [f["source"]["path"] for f in result["findings"]] == ["work.py"]
+    assert data("impact", "project.work._helper", tree.root)["name"] == "project.work._helper"
+
+
+def test_inherited_hook_called_from_intermediate_class_counts_for_overrides(tree):
+    tree.write("base.py", "class Base:\n    def _hook(self): pass\n")
+    tree.write(
+        "client.py",
+        """from base import Base
+class Middle(Base):
+    def run(self): self._hook()
+class Child(Middle):
+    def _hook(self): return 1
+""",
+    )
+    assert not [f for f in data("health", tree.root)["findings"] if f["rule"] == "unused"]
+    assert data("impact", "Base._hook", tree.root)["paths"][0]["name"] == "client.Middle.run"
+
+
+def test_stale_ignore_review_is_opt_in_and_never_gates(tree):
+    tree.write("pyproject.toml", LIMITS)
+    tree.write(
+        "work.py",
+        DEEP.replace("(x):", "(x):  # complexipy: ignore")
+        + ("def simple(x):  # complexipy: ignore\n    return x\n"),
+    )
+    assert not data("health", tree.root, "--fail-on", "high")["findings"]
+    tree.write("pyproject.toml", LIMITS + "[tool.dunderstory.enabledRules]\nstale-ignore = true\n")
+    result = data("health", tree.root, "--fail-on", "high")
+    assert result["gate"]["status"] == "passed" and not result["gaps"]
+    assert "cognitive" not in result["metrics"] and "total" not in result["metrics"]
+    (finding,) = result["findings"]
+    assert finding["rule"] == "stale-ignore" and finding["priority"] == "candidate"
+    assert finding["evidenceValues"] == {"scoreWithoutIgnore": 0, "warning": 1}

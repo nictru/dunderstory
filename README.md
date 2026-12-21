@@ -44,7 +44,7 @@ uv run --locked dunderstory impact discount fixtures/shop-project --kind call
 uv run --locked dunderstory diff --base HEAD
 ```
 
-Starting with the 0.4.0 release on PyPI, use `uvx` directly in a Python project or install once with `uv tool install dunderstory`.
+Run [Dunderstory from PyPI](https://pypi.org/project/dunderstory/) in a Python project with `uvx`, or install it once with `uv tool install dunderstory`.
 
 ```sh
 uvx dunderstory health
@@ -100,7 +100,7 @@ In Complexity, **area shows total cognitive complexity**. A function or method g
 | Green | 0–15 | Within the limit |
 | Amber | 16–30 | Above the limit |
 | Red | 31+ | More than twice the limit |
-| Gray | — | No matching score |
+| Gray | — | Suppressed or unscored |
 
 Adjust **Limit** to suit your team. Complexipy measures how difficult control flow may be to follow. Use high scores to prioritize readability reviews. The score does not measure correctness or performance.
 
@@ -118,8 +118,9 @@ Adjust **Limit** to suit your team. Complexipy measures how difficult control fl
 ## What the map covers
 
 - **Structure** includes folders, packages, modules, classes, functions and methods in saved `.py` files. Package initializers belong to their package. Properties and attributes appear in the inspector. Imported aliases, inherited members and runtime-generated definitions have no separate boxes.
-- **Relationships** follow statically resolved references within the analysis root, including explicit imports, aliases, re-exports and some simple receiver assignments. Each source, target and relationship kind links to its first matching line. Runtime dispatch and ambiguous bindings can leave gaps. Cycles can include local, conditional and type-checking imports, so a cycle alone does not imply a runtime failure.
-- **Complexity** uses the native Complexipy 9.0.0 Python package on the workspace host. It scores functions and methods matched to the map. Module-level scripts, properties represented as attributes and ignored or unmatched definitions have no individual scores.
+- **Names** follow the Python package layout. For example, `src/shop/orders.py` is `shop.orders` in searches, reports and exceptions. The map keeps the physical folders for navigation.
+- **Relationships** include resolved imports, aliases, re-exports, method calls and callbacks. Calls from nested functions and comprehensions are attributed to their enclosing definition. Type-only and function-local imports stay visible as dependencies. Only imports that can run at module load count toward import cycles. Dynamic dispatch and ambiguous bindings can leave gaps.
+- **Complexity** uses native Complexipy 9.0.0 on the workspace host. A recognized `# complexipy: ignore` directive marks a function as suppressed and excludes its score from totals and checks. Missing scores for other callables are listed with their locations. Module-level scripts and properties represented as attributes have no individual scores.
 
 The scanner skips symlinks, virtual environments, VCS and cache directories, `node_modules`, `build` and `dist`. The explorer reuses one tab per window. Closing it clears the view state. The selected folder sets the initial focus. Dunderstory analyzes its enclosing Git repository within the trusted workspace folder, or the workspace folder itself without Git. Named checkpoints and a bounded Git cache retain source-free measurements on the workspace host. Clear them with **More… → Manage local data**.
 

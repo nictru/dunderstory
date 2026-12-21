@@ -22,7 +22,7 @@ METRIC_NAMES = {
     "fanOut": "Outgoing dependence",
     "cycles": "Import cycles",
     "inheritance": "Inheritance depth",
-    "cohesion": "Instance field cohesion",
+    "cohesion": "Instance method cohesion",
     "duplication": "Duplicated lines",
     "public": "Public definitions",
     "churn": "File touches",
@@ -79,6 +79,7 @@ def _maintainability(fact: Row) -> float | None:
 class Rollup:
     measured: int = 0
     eligible: int = 0
+    suppressed: int = 0
     total: int = 0
     peak: int = 0
     over: int = 0
@@ -103,6 +104,7 @@ class Rollup:
     def merge(self, child: Rollup) -> None:
         self.measured += child.measured
         self.eligible += child.eligible
+        self.suppressed += child.suppressed
         self.total += child.total
         self.peak = max(self.peak, child.peak)
         self.over += child.over
@@ -147,7 +149,8 @@ def _local(node: Row, fact: Row, policy: Row, coverage: Row | None) -> Rollup:
     kind = node["kind"]
     score = node.get("complexity", {}).get("score") if kind in CALLABLES else None
     roll = Rollup(
-        eligible=int(kind in CALLABLES),
+        eligible=int(kind in CALLABLES and not node.get("complexitySuppression")),
+        suppressed=int(bool(node.get("complexitySuppression"))),
         measured=int(score is not None),
         total=score or 0,
         peak=score or 0,
@@ -167,32 +170,37 @@ def _complexity(health: Row, node: Row, roll: Rollup, incomplete: bool) -> None:
     key = node["id"]
     measured, eligible = roll.measured, roll.eligible
     peak = roll.peak if measured else None
-    if node["kind"] in CALLABLES:
+    suppressed = node.get("complexitySuppression")
+    if node["kind"] in CALLABLES and not suppressed:
         peak = node.get("complexity", {}).get("score")
         measured, eligible = int(peak is not None), 1
+    detail = {"reason": "Explicit Complexipy ignore directive"} if suppressed else {}
     record(
         health,
         key,
         "cognitive",
         peak,
-        _status(measured, eligible, incomplete),
+        "suppressed" if suppressed else _status(measured, eligible, incomplete),
         numerator=measured,
         denominator=eligible,
         provenance="Complexipy",
+        **detail,
     )
     record(
         health,
         key,
         "total",
         roll.total if roll.measured else None,
-        _status(roll.measured, roll.eligible, incomplete),
+        "suppressed" if suppressed else _status(roll.measured, roll.eligible, incomplete),
         numerator=roll.measured,
         denominator=roll.eligible,
         provenance="Complexipy",
+        **detail,
     )
     health["summaries"][key] = {
         "eligible": roll.eligible,
         "measured": roll.measured,
+        "suppressed": roll.suppressed,
         "over": roll.over,
         "files": roll.files,
         "lineFiles": roll.line_files,
@@ -268,7 +276,7 @@ def _dependencies(health: Row, graph: Graph) -> None:
                     "cycles",
                     cycles[key],
                     status,
-                    provenance="Resolved internal import components",
+                    provenance="Resolved import-time dependencies",
                 )
         else:
             for metric in ("fanIn", "fanOut", "cycles"):

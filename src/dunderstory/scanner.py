@@ -12,12 +12,12 @@ from pathlib import Path
 from typing import Any
 
 import griffe
-from complexipy import code_complexity
+from complexipy import FunctionComplexity, code_complexity
 
 from .facts import extract_facts
 from .inventory import safe
 from .limits import MAX_FILE, MAX_RESPONSE, SKIP, ScanError
-from .relationships import resolve_relationships
+from .relationships import ModuleName, resolve_relationships
 
 logging.getLogger("griffe").disabled = True
 
@@ -43,7 +43,9 @@ def _imports(code: str, tree: ast.Module) -> list[str]:
 
 def _node(path: str, kind: str, chain: list[str], parent: Row | None, public: bool) -> Row:
     return {
-        "id": json.dumps([path, kind, chain], ensure_ascii=False, separators=(",", ":")),
+        "id": json.dumps(
+            [path, kind, chain if kind != "folder" else []], ensure_ascii=False, separators=(",", ":")
+        ),
         "parentId": parent["id"] if parent else None,
         "kind": kind,
         "name": chain[-1],
@@ -95,33 +97,53 @@ def _members(
                 child["signature"] = member.signature()
 
 
+def _score(score: FunctionComplexity) -> Row:
+    lines: dict[int, int] = {}
+    for entry in score.line_complexities:
+        if entry.complexity and score.line_start <= entry.line <= score.line_end:
+            lines[entry.line] = lines.get(entry.line, 0) + entry.complexity
+    return {
+        "score": score.complexity,
+        "lines": [{"line": line, "points": points} for line, points in lines.items()],
+    }
+
+
 def _complexity(nodes: list[Row], text: str) -> None:
     # Match decorated definitions by the range Griffe actually mapped.
-    scores = {
-        (fn.line_start, fn.line_end, fn.name.split("::")[-1]): fn
-        for fn in code_complexity(text, with_plans=False).functions
+    pending = {
+        (n["source"]["startLine"], n["source"]["endLine"], n["name"]): n
+        for n in nodes
+        if n["kind"] in ("function", "method") and "source" in n
     }
-    for node in nodes:
-        if node["kind"] not in ("function", "method") or "source" not in node:
-            continue
-        span = node["source"]
-        score = scores.get((span["startLine"], span["endLine"], node["name"]))
-        if score is None:
-            continue
-        lines: dict[int, int] = {}
-        for entry in score.line_complexities:
-            if entry.complexity and score.line_start <= entry.line <= score.line_end:
-                lines[entry.line] = lines.get(entry.line, 0) + entry.complexity
-        node["complexity"] = {
-            "score": score.complexity,
-            "lines": [{"line": line, "points": points} for line, points in lines.items()],
-        }
+    for fn in code_complexity(text, with_plans=False).functions:
+        key = fn.line_start, fn.line_end, fn.name.split("::")[-1]
+        if node := pending.pop(key, None):
+            node["complexity"] = _score(fn)
+    if not pending:
+        return
+    # Ask Complexipy which missing definitions it actually suppressed. The
+    # second pass is evidence of a directive, never a measured score.
+    for fn in code_complexity(text, no_ignore=True, with_plans=False).functions:
+        key = fn.line_start, fn.line_end, fn.name.split("::")[-1]
+        if key in pending:
+            pending[key]["complexitySuppression"] = {"scoreWithoutIgnore": fn.complexity}
+
+
+def _layout_folders(root: Path, files: dict[str, bytes]) -> set[Path]:
+    """Omit layout prefixes while retaining actual packages, including src/__init__.py."""
+    if "__init__.py" in files:
+        return set()
+    if "src/__init__.py" in files:
+        return {root}
+    return {root, root / "src"}
 
 
 class Scanner:
     def __init__(self, root: Path, files: dict[str, bytes]):
         self.root, self.files = root, files
         self.trees: dict[str, ast.Module] = {}
+        self.module_names: dict[str, ModuleName] = {}
+        self.layout_folders = _layout_folders(root, files)
         self.nodes: list[Row] = []
         self.issues: list[Row] = []
         self.facts: dict[str, Row] = {}
@@ -145,7 +167,9 @@ class Scanner:
             {"path": path, "code": code, "message": message.encode("utf-8", "replace").decode("utf-8")}
         )
 
-    def _visit(self, path: Path, node: Row, parent: griffe.Module | None) -> griffe.Module | None:
+    def _visit(
+        self, path: Path, node: Row, parent: griffe.Module | None, chain: list[str]
+    ) -> griffe.Module | None:
         relative = path.relative_to(self.root).as_posix()
         raw = self.files[relative]
         if len(raw) > MAX_FILE:
@@ -167,7 +191,7 @@ class Scanner:
             module_node["imports"] = _imports(code, tree)
             if module.docstring:
                 module_node["doc"] = module.docstring.value
-            _members(module, module_node, relative, node["qualifiedName"].split("."), group)
+            _members(module, module_node, relative, chain, group)
         except SyntaxError as exc:
             reason = "encoding" if "encoding" in exc.msg.lower() else "syntax"
             self.issue(relative, reason, f"{exc.msg} (line {exc.lineno or 1})")
@@ -184,6 +208,7 @@ class Scanner:
         node.update(module_node)
         self.nodes.extend(group[1:])
         self.trees[relative] = tree
+        self.module_names[relative] = tuple(chain)
         try:
             self.facts.update(extract_facts([n for n in group if "source" in n], tree, code))
         except Exception:
@@ -201,20 +226,27 @@ class Scanner:
         init = path / "__init__.py"
         kind = "package" if init in entries else "folder"
         name = path.name or str(path)
-        chain = [*chain, name]
-        node = _node(path.relative_to(self.root).as_posix(), kind, chain, parent, not name.startswith("_"))
+        directory_chain = [*chain, name]
+        node = _node(
+            path.relative_to(self.root).as_posix(), kind, directory_chain, parent, not name.startswith("_")
+        )
         self.nodes.append(node)
-        module = self._visit(init, node, parent_module) if init in entries else None
+        if path not in self.layout_folders:
+            chain = directory_chain
+        module = self._visit(init, node, parent_module, chain) if init in entries else None
         for child in sorted(entries, key=lambda entry: entry.name):
             if child in self.children:
                 self._directory(child, node, module, chain)
             elif child != init:
-                relative = child.relative_to(self.root).as_posix()
-                item = _node(relative, "module", [*chain, child.stem], node, not child.stem.startswith("_"))
-                self.nodes.append(item)
-                if self._visit(child, item, module) is None:
-                    self.nodes.pop()
+                self._module(child, node, module, [*chain, child.stem])
         if parent and kind == "folder" and self.nodes[-1] is node:
+            self.nodes.pop()
+
+    def _module(self, path: Path, parent: Row, module: griffe.Module | None, chain: list[str]) -> None:
+        relative = path.relative_to(self.root).as_posix()
+        item = _node(relative, "module", chain, parent, not path.stem.startswith("_"))
+        self.nodes.append(item)
+        if self._visit(path, item, module, chain) is None:
             self.nodes.pop()
 
     def analyze(self) -> Row:
@@ -223,7 +255,7 @@ class Scanner:
             detail = "; ".join(f"{item['path']}: {item['message']}" for item in self.issues[:3])
             raise ScanError("scan_failed", f"All {len(self.files)} Python files failed to scan. {detail}")
         try:
-            relationships = resolve_relationships(self.nodes, self.trees)
+            relationships = resolve_relationships(self.nodes, self.trees, self.module_names)
         except Exception as exc:
             relationships = []
             self.issue(".", "relationships", f"Relationship analysis failed: {type(exc).__name__}")

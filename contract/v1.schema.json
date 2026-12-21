@@ -131,6 +131,14 @@
         },
         "complexity": {
           "$ref": "#/definitions/Complexity"
+        },
+        "complexitySuppression": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["scoreWithoutIgnore"],
+          "properties": {
+            "scoreWithoutIgnore": { "type": "integer", "minimum": 0 }
+          }
         }
       }
     },
@@ -530,6 +538,9 @@
             "type",
             "use"
           ]
+        },
+        "importContext": {
+          "enum": ["type-only", "deferred"]
         },
         "line": {
           "type": "integer",

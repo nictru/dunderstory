@@ -26,10 +26,10 @@ The first command flags `_tiny` on line 17 as a review candidate. The second sho
 To use a local build in another checkout, run `uv build --wheel` here. Then run the following from the project you want to review, replacing the wheel path with its absolute path.
 
 ```sh
-uvx --from /path/to/dunderstory-0.4.0-py3-none-any.whl dunderstory health
+uvx --from /path/to/dunderstory-0.4.1-py3-none-any.whl dunderstory health
 ```
 
-Starting with the first PyPI release, use `uvx dunderstory health` to try it, `uv tool install dunderstory` or `pipx install dunderstory` for a standalone command, or `python -m pip install dunderstory` inside a dedicated virtual environment. The installed command is also accessible as `python -m dunderstory` in that environment. Use `dunderstory --version` to check the version and `dunderstory COMMAND --help` to list options.
+Use `uvx dunderstory health` to try it, `uv tool install dunderstory` or `pipx install dunderstory` for a standalone command, or `python -m pip install dunderstory` inside a dedicated virtual environment. The installed command is also accessible as `python -m dunderstory` in that environment. Use `dunderstory --version` to check the version and `dunderstory COMMAND --help` to list options.
 
 ## Choose a review
 
@@ -52,6 +52,10 @@ dunderstory report --base HEAD > review.md
 
 All commands accept `--format text|json|markdown` (short form `-f`). The directory defaults to the current working directory. **Run from the repository root to match a repository-wide VS Code scan.** Passing a subdirectory bounds both analysis and Git reads to that directory. It also changes where Dunderstory looks for `pyproject.toml`. To retain incoming references from other packages while reviewing one file, use `--file` from the root.
 
+### Symbol names
+
+Use `shop.orders.Order.total` for the method in `src/shop/orders.py`. The name omits the checkout folder and a conventional `src/` directory. A selected package root and a real package with `src/__init__.py` keep their names. A fully qualified name works across checkouts. Older checkout-prefixed queries and exceptions still work where they do not conflict with an importable name. Use the exact ID from JSON to distinguish collisions.
+
 ### Saved work and Git
 
 - `health`, `diff` and `report` accept `--file PATH` for a single analyzed, root-relative Python file. It filters findings and the failure decision after analysis. Cycles and duplicates use a location in the requested file. The file counts, evidence gaps and dependency analysis still cover the entire scan. Package initializers share their package's aggregate measurements.
@@ -63,7 +67,7 @@ All commands accept `--format text|json|markdown` (short form `-f`). The directo
 
 ### Dependency impact
 
-Use a qualified name, an unambiguous suffix such as `Order.total`, or a subject ID from `health --format json`. Ambiguous queries list possible names. Paths run from the dependent to the selected target. Selecting a container also includes references to its members.
+Use a qualified name, an unambiguous suffix such as `Order.total`, or a subject ID from `health --format json`. Ambiguous queries list possible names. Paths run from the dependent to the selected target. Use `--kind use` to find callbacks and `--kind call` for direct calls. Function-local and type-only imports appear in `--kind import` paths with `importContext` set to `deferred` or `type-only`. They do not count towards import-time cycles. An eager import between the same modules takes precedence. Selecting a container also includes references to its members.
 
 | Option | Meaning |
 | --- | --- |
@@ -81,12 +85,14 @@ Checks are advisory until you pass `--fail-on high` or `--fail-on elevated` to `
 | 1 | A complete check found a qualifying violation |
 | 2 | Invalid arguments, unavailable input or baseline, failed analysis, or incomplete evidence for a requested check |
 
+A recognized `# complexipy: ignore` directive marks the callable’s cognitive complexity as `suppressed` in JSON. Text and Markdown list the callable and its location. The gate still checks other measurements. Missing scores without a directive remain evidence gaps, with up to five example names and source locations in each notice.
+
 An incomplete check takes precedence over a violation. Look at the evidence gaps before treating a run as a pass. An advisory review can return partial results with exit 0. If no eligible file can be parsed, the command reports an error. An empty folder is a valid empty scan.
 
-For example, after 0.4.0 is available on PyPI, a CI job with uv, CPython and a local `origin/main` can check new debt and preserve a machine-readable report.
+A CI job with uv, CPython and a local `origin/main` can check new debt and preserve a machine-readable report.
 
 ```sh
-uvx dunderstory@0.4.0 diff --merge-base origin/main --fail-on high --format json > dunderstory.json
+uvx dunderstory@0.4.1 diff --merge-base origin/main --fail-on high --format json > dunderstory.json
 ```
 
 Ensure the checkout contains enough history to calculate the common ancestor. In GitHub Actions, `fetch-depth: 0` on the checkout step is a simple choice. To check the entire codebase, use `health --fail-on high` instead.
@@ -102,7 +108,7 @@ Standard output contains the requested report. Errors and the incomplete-check n
 
 ## Shared settings
 
-Dunderstory reads an optional `[tool.dunderstory]` table in the analysis root's `pyproject.toml`. Both clients use the same defaults. VS Code additionally applies explicitly set `dunderstory.quality.*` values. Maps merge by key and lists replace the entire list. The editor calls `dependencies` by the name `dependencyRules`. Problems, local history limits and interpreter selection remain editor settings.
+Dunderstory reads an optional `[tool.dunderstory]` table in the analysis root's `pyproject.toml`. Both clients use the same defaults. VS Code additionally applies explicitly set `dunderstory.quality.*` values. Maps merge by key and lists replace the entire list. The editor calls `dependencies` by the name `dependencyRules`. Problems and local history limits remain editor settings.
 
 ```toml
 [tool.dunderstory]
@@ -140,6 +146,8 @@ expiry = "2027-06-01"
 The first five threshold pairs above are the defaults. Each pair is ordered as elevated then high. Scores must cross a threshold to enter that band. Use descending pairs for `coverage`, `maintainability` and `cohesion`. Other optional thresholds include `fanIn`, `fanOut` and `inheritance`. See the [metric guide](quality-review.md#reading-the-evidence) for definitions.
 
 Paths use `/`. A single `*` matches within one component, `?` matches a single character and `**` spans directories. A trailing slash selects a directory tree. Layer rules apply to the specified direction. Omitted or empty `kinds` selects all relationship kinds. An allow list limits a given source layer and relationship kind to the listed destinations. Overlaps and contradictory rules produce evidence gaps.
+
+Set `stale-ignore = true` under `[tool.dunderstory.enabledRules]` for an advisory list of suppressed functions that would score at or below the cognitive warning limit. This rule is disabled by default.
 
 Use rule IDs from the JSON output in `enabledRules` and exceptions. An exception's subject can be a path pattern, qualified name or symbol ID. A reason is required. The optional ISO expiry is evaluated in UTC when it has no time zone. Both sides of a comparison are evaluated under the current policy.
 

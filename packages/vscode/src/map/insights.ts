@@ -11,6 +11,7 @@ export interface Summary {
   peak?: number;
   measured: number;
   unknown: number;
+  suppressed: number;
   over: number;
 }
 
@@ -28,13 +29,15 @@ export function summarize(tree: VisibleTree, limit: number) {
       total: value!,
       peak: score,
       measured: Number(score !== undefined),
-      unknown: Number(callable && score === undefined),
+      unknown: Number(callable && score === undefined && !node.complexitySuppression),
+      suppressed: Number(!!node.complexitySuppression),
       over: Number(score !== undefined && score > limit),
     };
     for (const child of children ?? []) {
       const other = summaries.get(child.data.id)!;
       summary.measured += other.measured;
       summary.unknown += other.unknown;
+      summary.suppressed += other.suppressed;
       summary.over += other.over;
       if (other.peak !== undefined) summary.peak = Math.max(summary.peak ?? 0, other.peak);
     }
@@ -44,9 +47,12 @@ export function summarize(tree: VisibleTree, limit: number) {
 }
 
 export function scoreLabel(summary: Summary, limit: number) {
-  const { measured, over, unknown } = summary;
-  if (!measured) return unknown ? `${unknown} unscored` : "No functions or methods";
-  return `${over} of ${measured} above ${limit}${unknown ? ` · ${unknown} unscored` : ""}`;
+  const { measured, over, unknown, suppressed } = summary;
+  const counts = [];
+  if (measured) counts.push(`${over} of ${measured} above ${limit}`);
+  if (unknown) counts.push(`${unknown} unscored`);
+  if (suppressed) counts.push(`${suppressed} suppressed`);
+  return counts.join(" · ") || "No functions or methods";
 }
 
 const verbs: Record<Relationship["kind"], string> = {
@@ -109,7 +115,11 @@ export function renderInsights(
   const { peak } = summary;
   const callable = selected.kind === "function" || selected.kind === "method";
   const rating = band(peak, limit);
-  const score = peak === undefined ? "Unscored" : `${callable ? "" : "Peak "}${peak}`;
+  const score = selected.complexitySuppression
+    ? "Suppressed"
+    : peak === undefined
+      ? "Unscored"
+      : `${callable ? "" : "Peak "}${peak}`;
   if (mode === "Structure") {
     const shortcuts = item("section", "insights shortcuts", "");
     const topology = button("Relationships", () => switchMode("Relationships"));
@@ -134,10 +144,11 @@ export function renderInsights(
     pages(group, evidence, (edge) => {
       const from = graph.nodes.get(edge.source)!;
       const to = graph.nodes.get(edge.target)!;
-      const text = `${label(from)} ${verbs[edge.kind]} ${label(to)}`;
+      const context = edge.importContext ? ` (${edge.importContext})` : "";
+      const text = `${label(from)} ${verbs[edge.kind]} ${label(to)}${context}`;
       const row = button(text, () => open?.(from, edge.line));
       row.disabled = !open || !from.source;
-      row.title = `${from.qualifiedName} ${verbs[edge.kind]} ${to.qualifiedName} · ${from.source?.path}:${edge.line}`;
+      row.title = `${from.qualifiedName} ${verbs[edge.kind]} ${to.qualifiedName}${context} · ${from.source?.path}:${edge.line}`;
       row.append(item("span", "", `L${edge.line}`));
       return row;
     });
@@ -150,13 +161,15 @@ export function renderInsights(
   badge.dataset.band = rating;
   status.append(
     badge,
-    callable
-      ? peak === undefined
-        ? "No matching score"
-        : peak > limit
-          ? `Above limit by ${peak - limit}`
-          : `Within limit of ${limit}`
-      : scoreLabel(summary, limit),
+    selected.complexitySuppression
+      ? "Explicit Complexipy ignore directive"
+      : callable
+        ? peak === undefined
+          ? "No matching score"
+          : peak > limit
+            ? `Above limit by ${peak - limit}`
+            : `Within limit of ${limit}`
+        : scoreLabel(summary, limit),
   );
   group.append(
     status,
@@ -204,7 +217,9 @@ export function renderInsights(
       item(
         "span",
         "ranked-owner",
-        owner.startsWith(selected.qualifiedName + ".") ? owner.slice(selected.qualifiedName.length + 1) : owner,
+        owner.startsWith(selected.qualifiedName + ".")
+          ? owner.slice(selected.qualifiedName.length + 1)
+          : owner,
       ),
     );
     row.append(label);

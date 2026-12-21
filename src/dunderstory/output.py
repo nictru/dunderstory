@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from .graph import MODULES, Row, impact
+from .graph import MODULES, Row, impact, legacy_subject
 from .report import focus_findings, markdown, plain, report
 
 PUBLIC_FINDING_FIELDS = {
@@ -27,15 +27,32 @@ PUBLIC_FINDING_FIELDS = {
 }
 
 
-def _symbol(nodes: list[Row], query: str) -> Row:
+def _exact_matches(nodes: list[Row], query: str) -> list[Row]:
     exact = [n for n in nodes if n["id"] == query or n["qualifiedName"] == query]
-    matches = exact or [n for n in nodes if n["qualifiedName"].endswith("." + query)]
+    if exact or not query.startswith((nodes[0]["name"] + ".", "[")):
+        return exact
+    index = {n["id"]: n for n in nodes}
+    return [n for n in nodes if legacy_subject(n, index, query)]
+
+
+def _symbol(nodes: list[Row], query: str) -> Row:
+    matches = _exact_matches(nodes, query) or [n for n in nodes if n["qualifiedName"].endswith("." + query)]
+    # A repository folder can have the same name as its importable package.
+    matches = [n for n in matches if n["kind"] != "folder"] or matches
     if not matches:
         raise ValueError("Unknown symbol. Use a qualified name from health --format json.")
     if len(matches) > 1:
         examples = ", ".join(n["qualifiedName"] for n in matches[:5])
         raise ValueError("Ambiguous symbol. Use a qualified name or ID. Matches include " + examples)
     return matches[0]
+
+
+def _impact_trail(path: Row, names: dict[str, str]) -> str:
+    trail = names[path["id"]]
+    for edge, target in zip(path["via"], path["path"][1:], strict=True):
+        context = f" ({edge['importContext']})" if edge.get("importContext") else ""
+        trail += f" →{context} " + names[target]
+    return trail
 
 
 def impact_output(
@@ -66,7 +83,7 @@ def impact_output(
         f"{direct} direct · {len(paths) - direct} indirect · depth {depth} · {kind}",
         "",
     ]
-    lines.extend("- " + " → ".join(escape(names[key]) for key in path["path"]) for path in paths)
+    lines.extend("- " + escape(_impact_trail(path, names)) for path in paths)
     lines.extend("- Notice · " + escape(gap) for gap in gaps)
     return "\n".join(lines)
 
@@ -132,17 +149,7 @@ def _json(
     return json.dumps(result, ensure_ascii=False, allow_nan=False)
 
 
-def _text(
-    health: Row, changes: Row, file: str | None, groups: dict[str, list[Row]], subject: str, gaps: list[str]
-) -> str:
-    snapshot = health["point"]["snapshot"]
-    names = {n["id"]: n["qualifiedName"] for n in snapshot["nodes"]}
-    title = "Changes from " + changes["baseId"][:10] if changes else "Health"
-    count = sum(map(len, groups.values()))
-    rows = [
-        f"Dunderstory · {title}" + (f" · {file}" if file else ""),
-        f"{snapshot['filesParsed']}/{snapshot['filesSeen']} Python files · {count} {'finding' if count == 1 else 'findings'} including candidates",
-    ]
+def _summary(health: Row, changes: Row, subject: str) -> str:
     metrics = health["values"][subject]
     delta = changes.get("deltas", {}).get(subject, {})
     summary = []
@@ -154,8 +161,40 @@ def _text(
     ):
         if key in metrics:
             summary.append(f"{label} {metrics[key]}" + (f" ({delta[key]:+g})" if delta.get(key) else ""))
-    if summary:
-        rows.append(" · ".join(summary))
+    return " · ".join(summary)
+
+
+def _suppressions(snapshot: Row, file: str | None) -> list[str]:
+    rows: list[str] = []
+    suppressed = [
+        node
+        for node in snapshot["nodes"]
+        if node.get("complexitySuppression") and (not file or node["source"]["path"] == file)
+    ]
+    if suppressed:
+        rows.extend(["", f"Suppressed cognitive complexity ({len(suppressed)})"])
+        for node in suppressed:
+            span = node["source"]
+            rows.append(
+                f"  {span['path']}:{span['startLine']}  {node['qualifiedName']} · Complexipy ignore directive"
+            )
+    return rows
+
+
+def _text(
+    health: Row, changes: Row, file: str | None, groups: dict[str, list[Row]], subject: str, gaps: list[str]
+) -> str:
+    snapshot = health["point"]["snapshot"]
+    names = {n["id"]: n["qualifiedName"] for n in snapshot["nodes"]}
+    title = "Changes from " + changes["baseId"][:10] if changes else "Health"
+    count = sum(map(len, groups.values()))
+    rows = [
+        f"Dunderstory · {title}" + (f" · {file}" if file else ""),
+        f"{snapshot['filesParsed']}/{snapshot['filesSeen']} Python files · {count} {'finding' if count == 1 else 'findings'} including candidates",
+    ]
+    if summary := _summary(health, changes, subject):
+        rows.append(summary)
+    rows.extend(_suppressions(snapshot, file))
     for label, items in groups.items():
         if not items:
             continue

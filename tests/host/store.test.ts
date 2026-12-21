@@ -12,6 +12,9 @@ function point(): Point {
   snapshot.nodes[0].doc = "SECRET_DOCUMENTATION_978";
   snapshot.nodes[0].imports = ["SECRET_IMPORT_978"];
   snapshot.nodes[3].signature = "SECRET_SIGNATURE_978";
+  snapshot.nodes.find((n: { id: string }) => n.id === "shop.orders.Order.total").complexitySuppression = {
+    scoreWithoutIgnore: 0,
+  };
   snapshot.issues.push({ code: "syntax", path: "orders.py", message: "SECRET_ERROR_978" });
   return {
     id: "point",
@@ -47,6 +50,11 @@ test("checkpoint projects an allowlist and supports independent named management
     assert.equal(saved.label, "Before edits");
     assert.equal(saved.point.snapshot.nodes[0].doc, undefined);
     assert.deepEqual(saved.point.snapshot.nodes[0].imports, []);
+    assert.equal(
+      saved.point.snapshot.nodes.find((n) => n.id === "shop.orders.Order.total")?.complexitySuppression
+        ?.scoreWithoutIgnore,
+      0,
+    );
     assert.equal(saved.point.facts["shop.orders.Order.total"].lines, 2);
     assert.equal((await store.list()).length, 2);
     await store.save(saved.point, "Renamed", first);
