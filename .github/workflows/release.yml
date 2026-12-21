@@ -1,4 +1,4 @@
-name: Marketplace release
+name: Dunderstory release
 
 on:
   push:
@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       filename: ${{ steps.manifest.outputs.filename }}
+      wheel: ${{ steps.manifest.outputs.wheel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,7 +25,7 @@ jobs:
           persist-credentials: false
       - name: Require a commit on main
         run: git merge-base --is-ancestor HEAD origin/main
-      - name: Match the release tag to the extension
+      - name: Match the release tag to the extension and Python package
         id: manifest
         run: python3 scripts/check-release.py
 
@@ -46,6 +47,7 @@ jobs:
       id-token: write
     env:
       VSIX: ${{ needs.check.outputs.filename }}
+      WHEEL: ${{ needs.check.outputs.wheel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,8 +64,14 @@ jobs:
           name: ${{ env.VSIX }}
           path: release
           digest-mismatch: error
-      - name: Check the downloaded extension identity
-        run: python3 scripts/check-release.py "release/$VSIX"
+      - name: Download the verified Python wheel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.WHEEL }}
+          path: release
+          digest-mismatch: error
+      - name: Match the downloaded artifacts and embedded wheel
+        run: python3 scripts/check-release.py "release/$VSIX" "release/$WHEEL"
       - name: Test Trusted Publishing without uploading
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -77,4 +85,49 @@ jobs:
           NODE
       - name: Publish to Visual Studio Marketplace
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-        run: ./node_modules/.bin/vsce publish --oidc --packagePath "release/$VSIX" --skip-duplicate
+        working-directory: packages/vscode
+        run: ../../node_modules/.bin/vsce publish --oidc --packagePath "../../release/$VSIX" --skip-duplicate
+
+  pypi:
+    name: ${{ github.event_name == 'push' && 'Publish verified Python wheel' || 'Check Python wheel without publishing' }}
+    needs: [check, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi
+    concurrency:
+      group: dunderstory-pypi
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VSIX: ${{ needs.check.outputs.filename }}
+      WHEEL: ${{ needs.check.outputs.wheel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.10"
+          enable-cache: false
+      - name: Download the VSIX tested on Linux
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.VSIX }}
+          path: release
+          digest-mismatch: error
+      - name: Download the verified Python wheel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.WHEEL }}
+          path: release
+          digest-mismatch: error
+      - name: Match the downloaded artifacts and embedded wheel
+        run: python3 scripts/check-release.py "release/$VSIX" "release/$WHEEL"
+      - name: Check wheel metadata without uploading
+        if: github.event_name == 'workflow_dispatch'
+        run: uv --no-config publish --dry-run --trusted-publishing never "release/$WHEEL"
+      - name: Publish to PyPI with Trusted Publishing
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        run: uv --no-config publish --trusted-publishing always --check-url https://pypi.org/simple/ "release/$WHEEL"

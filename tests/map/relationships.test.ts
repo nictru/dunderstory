@@ -3,8 +3,8 @@ import test from "node:test";
 import { JSDOM } from "jsdom";
 
 import type { Relationship, Snapshot, TreeNode } from "../../contract/protocol";
-import { indexSnapshot } from "../../src/map/layout";
-import { relationships, renderGraph } from "../../src/map/relationships";
+import { indexSnapshot } from "../../packages/vscode/src/map/layout";
+import { relationships, renderGraph } from "../../packages/vscode/src/map/relationships";
 
 function node(id: string, kind: TreeNode["kind"], parentId: string | null, isPublic = true): TreeNode {
   return {

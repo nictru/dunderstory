@@ -1,4 +1,32 @@
-# Bundled third-party software
+# Third-party software
+
+The VSIX bundles the webview and host libraries listed below. The Python package declares Griffe and Complexipy as dependencies. The extension installs their published wheels into isolated storage on the workspace host.
+
+With automatic setup, the extension downloads [uv](https://github.com/astral-sh/uv) and uses its [managed Python distributions](https://docs.astral.sh/uv/concepts/python-versions/#managed-python-distributions) to install [CPython](https://docs.python.org/3/license.html) on the workspace host. These downloads are separate from the VSIX.
+
+## fflate
+
+MIT License
+
+Copyright (c) 2026 Arjun Barrett
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ## Griffe library 2.4.1
 
@@ -60,10 +88,27 @@ SOFTWARE.
 
 ## Complexipy 9.0.0
 
-The WebAssembly module and Node.js bindings are built from
-[Complexipy 9.0.0](https://github.com/rohaquinlop/complexipy/tree/c8a9cf3080bd0b57632ebf574c0001d49e90234d/crates/complexipy-wasm).
-The package includes the MIT license in `dist/complexipy/LICENSE` and Rust dependency notices in
-`dist/complexipy/NOTICES.txt`, including the Ruff parser and Unicode data.
+MIT License
+
+Copyright (c) 2024 Robin Quintero
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ## Marked
 

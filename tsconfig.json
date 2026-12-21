@@ -11,5 +11,5 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "include": ["contract/**/*.ts", "src/**/*.ts", "tests/**/*.ts"]
+  "include": ["contract/**/*.ts", "packages/*/src/**/*.ts", "tests/**/*.ts"]
 }

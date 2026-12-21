@@ -1,1 +1,1 @@
-{ "extends": "./tsconfig.json", "include": ["src/map/**/*.ts", "tests/map/**/*.ts"] }
+{ "extends": "./tsconfig.json", "include": ["packages/vscode/src/map/**/*.ts", "tests/map/**/*.ts"] }

@@ -4,12 +4,10 @@ import { mkdtemp, realpath, rm, cp, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { chromium } from "playwright-core";
-import { defaults } from "../../src/host/quality";
-import { settings } from "../../src/host/evidence";
-import { openScope } from "../../src/host/repository";
-import { Points } from "../../src/host/points";
-import { ReviewController } from "../../src/host/controller";
-import { ExplorerSession, type PanelPort } from "../../src/host/session";
+import { testRuntime } from "../engine";
+import { Dunderstory } from "../../packages/vscode/src/host/project";
+import { ReviewController } from "../../packages/vscode/src/host/controller";
+import { ExplorerSession, type PanelPort } from "../../packages/vscode/src/host/session";
 
 test("bundled quality review drives the map, evidence and checkpoint picker", async (t) => {
   const temp = await realpath(await mkdtemp(join(tmpdir(), "review-browser-")));
@@ -25,19 +23,13 @@ test("bundled quality review drives the map, evidence and checkpoint picker", as
   page.setDefaultTimeout(8000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  const python =
-    process.env.DUNDERSTORY_TEST_PYTHON ||
-    resolve(process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python");
-  const repo = await openScope(join(root, "src/shop"), root);
-  const config = settings((k) => (k === "thresholds" ? { cognitive: [1, 2] } : undefined), defaults);
-  const points = new Points(
-    repo,
-    { workspace: root, extension: process.cwd(), storage: join(temp, "store"), python },
-    config,
-  );
+  const points = await Dunderstory.open(join(root, "src/shop"), {
+    ...testRuntime(root),
+    storage: join(temp, "store"),
+    override: (key) => (key === "thresholds" ? { cognitive: [1, 2] } : undefined),
+  });
   let copied = "";
   const review = new ReviewController(points, {
-    settings: () => config,
     confirm: async () => true,
     input: async () => "Before",
     pick: async (_, items) => items[0].id,
@@ -89,7 +81,7 @@ test("bundled quality review drives the map, evidence and checkpoint picker", as
         body: '<!DOCTYPE html><link href="/map.css" rel="stylesheet"><div id="app"></div><script src="/map.js"></script>',
       });
     return ["map.css", "map.js", "icon.png"].includes(name)
-      ? route.fulfill({ path: resolve("dist", name) })
+      ? route.fulfill({ path: resolve("packages/vscode/dist", name) })
       : route.abort();
   });
   await page.goto("https://dunderstory.test/");
@@ -115,7 +107,8 @@ test("bundled quality review drives the map, evidence and checkpoint picker", as
   await page.locator("dialog[open] article").waitFor();
   await button("Copy Markdown").click();
   await button("Close").click();
-  assert.ok(copied.length > 10);
+  await page.locator(".review-progress").filter({ hasText: "Markdown evidence copied." }).waitFor();
+  assert.match(copied, /^# Static quality review/);
   await button("Health").click();
   await button("Structure").click();
   await page.locator(".review-detail summary").filter({ hasText: "Impact" }).click();

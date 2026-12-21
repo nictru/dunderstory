@@ -1,34 +1,18 @@
 import json
-import struct
-import subprocess
-import sys
 from pathlib import Path
 
-RUNNER = Path(__file__).resolve().parents[2] / "python" / "runner.py"
+import pytest
 
-
-def framed(root: Path, files: dict[str, bytes]) -> subprocess.CompletedProcess[bytes]:
-    header = json.dumps(
-        {
-            "root": str(root),
-            "files": [{"path": p, "size": len(b)} for p, b in files.items()],
-        }
-    ).encode()
-    return subprocess.run(
-        [sys.executable, "-I", "-S", str(RUNNER), "--framed"],
-        input=struct.pack(">I", len(header)) + header + b"".join(files.values()),
-        capture_output=True,
-    )
+from dunderstory.scanner import ScanError, analyze_files
 
 
 def test_admitted_bytes_are_used_instead_of_disk(tmp_path: Path) -> None:
     (tmp_path / "a.py").write_text("raise RuntimeError('disk')\n")
-    result = framed(
+    result = analyze_files(
         tmp_path,
         {"a.py": b"def run(x):\n    if x and x > 1:\n        return 2\n    return 0\n"},
     )
-    assert result.returncode == 0, result.stdout
-    data = json.loads(result.stdout)
+    data = result
     node = next(n for n in data["snapshot"]["nodes"] if n["name"] == "run")
     assert data["facts"][node["id"]]["decisions"] == 3
     assert data["facts"][node["id"]]["parameters"] == 1
@@ -36,26 +20,24 @@ def test_admitted_bytes_are_used_instead_of_disk(tmp_path: Path) -> None:
 
 
 def test_rejects_escape_and_recovers_bad_file(tmp_path: Path) -> None:
-    assert framed(tmp_path, {"../x.py": b"pass"}).returncode != 0
-    result = framed(
-        tmp_path, {"bad.py": b"def broken(:", "good.py": b"def good():\n    pass\n"}
-    )
-    assert result.returncode == 0
-    data = json.loads(result.stdout)
+    with pytest.raises(ScanError):
+        analyze_files(tmp_path, {"../x.py": b"pass"})
+    result = analyze_files(tmp_path, {"bad.py": b"def broken(:", "good.py": b"def good():\n    pass\n"})
+    data = result
     assert data["snapshot"]["filesParsed"] == 1
     assert any(issue["path"] == "bad.py" for issue in data["snapshot"]["issues"])
 
 
 def test_move_fingerprint_ignores_name_and_docstring(tmp_path: Path) -> None:
-    first = framed(
+    first = analyze_files(
         tmp_path,
         {"a.py": b'def first(x):\n    """Old documentation."""\n    return x + 1\n'},
     )
-    second = framed(
+    second = analyze_files(
         tmp_path,
         {"b.py": b'def renamed(x):\n    """New documentation."""\n    return x + 1\n'},
     )
-    outputs = [json.loads(p.stdout) for p in (first, second)]
+    outputs = [first, second]
     fingerprints = []
     for data in outputs:
         node = next(n for n in data["snapshot"]["nodes"] if n["kind"] == "function")
@@ -81,12 +63,8 @@ def three(b):
     value = external(other)
     return value
 """
-    data = json.loads(framed(tmp_path, {"a.py": code}).stdout)
-    found = {
-        n["name"]: data["facts"][n["id"]]
-        for n in data["snapshot"]["nodes"]
-        if n["kind"] == "function"
-    }
+    data = analyze_files(tmp_path, {"a.py": code})
+    found = {n["name"]: data["facts"][n["id"]] for n in data["snapshot"]["nodes"] if n["kind"] == "function"}
     assert found["one"]["cloneHash"] == found["two"]["cloneHash"]
     assert found["one"]["cloneHash"] != found["three"]["cloneHash"]
     assert found["one"]["exactCloneHash"] != found["two"]["exactCloneHash"]
@@ -105,12 +83,8 @@ def test_method_fields_exclude_calls_and_other_scopes(tmp_path: Path) -> None:
     def static(value):
         return value.field
 """
-    data = json.loads(framed(tmp_path, {"a.py": code}).stdout)
-    found = {
-        n["name"]: data["facts"][n["id"]]
-        for n in data["snapshot"]["nodes"]
-        if n["kind"] == "method"
-    }
+    data = analyze_files(tmp_path, {"a.py": code})
+    found = {n["name"]: data["facts"][n["id"]] for n in data["snapshot"]["nodes"] if n["kind"] == "method"}
     assert len(found["use"]["fields"]) == 1
     assert found["static"]["fields"] == []
 
@@ -131,12 +105,8 @@ def nested(x):
             return 2
     return 0
 """
-    data = json.loads(framed(tmp_path, {"a.py": code}).stdout)
-    found = {
-        n["name"]: data["facts"][n["id"]]
-        for n in data["snapshot"]["nodes"]
-        if n["kind"] == "function"
-    }
+    data = analyze_files(tmp_path, {"a.py": code})
+    found = {n["name"]: data["facts"][n["id"]] for n in data["snapshot"]["nodes"] if n["kind"] == "function"}
     assert found["flat"]["nesting"] == 1
     assert found["nested"]["nesting"] == 2
     assert found["flat"]["decisions"] == found["nested"]["decisions"] == 3
@@ -160,20 +130,14 @@ def test_consumer_facts_have_statement_tokens_and_safe_parameter_shapes(
     def utility(value):
         return value
 """
-    data = json.loads(framed(tmp_path, {"a.py": code}).stdout)
-    found = {
-        n["name"]: data["facts"][n["id"]]
-        for n in data["snapshot"]["nodes"]
-        if n["kind"] == "method"
-    }
+    data = analyze_files(tmp_path, {"a.py": code})
+    found = {n["name"]: data["facts"][n["id"]] for n in data["snapshot"]["nodes"] if n["kind"] == "method"}
     fact = found["method"]
     assert fact["instance"] is True
     assert found["factory"]["instance"] is False
     assert found["utility"]["instance"] is False
     assert len(fact["blocks"]) == 6
-    assert all(
-        block["tokens"] > 0 and len(block["hash"]) == 64 for block in fact["blocks"]
-    )
+    assert all(block["tokens"] > 0 and len(block["hash"]) == 64 for block in fact["blocks"])
     assert len(fact["shingles"]) == 4
     assert len(fact["exactCloneHash"]) == 64
     shapes = fact["parametersShape"]
@@ -188,3 +152,31 @@ def test_consumer_facts_have_statement_tokens_and_safe_parameter_shapes(
     assert [p["required"] for p in shapes] == [True, False, False, True, False, False]
     assert all(len(p["name"]) == 64 for p in shapes)
     assert "secret" not in json.dumps(fact)
+
+
+def test_native_complexipy_matches_decorated_ranges_and_never_exports_source(tmp_path):
+    data = analyze_files(
+        tmp_path,
+        {
+            "a.py": b"class C:\n @staticmethod\n def f(x):\n  if x:\n   if x > 1:\n    if x > 2: return True\n  return False\n# private source marker",
+            "b.py": b"class C:\n @staticmethod\n def f(x): return x\n",
+        },
+    )
+    methods = [n for n in data["snapshot"]["nodes"] if n["kind"] == "method"]
+    assert [n["complexity"]["score"] for n in methods] == [6, 0]
+    assert methods[0]["complexity"]["lines"] == [
+        {"line": 4, "points": 1},
+        {"line": 5, "points": 2},
+        {"line": 6, "points": 3},
+    ]
+    assert "sources" not in data and "private source marker" not in json.dumps(data)
+
+
+def test_complexipy_failure_does_not_lose_structure(tmp_path, monkeypatch):
+    def fail(*args, **kwargs):
+        raise ValueError("cannot score")
+
+    monkeypatch.setattr("dunderstory.scanner.code_complexity", fail)
+    output = analyze_files(tmp_path, {"a.py": b"def f(): pass\n"})
+    assert output["snapshot"]["issues"][0]["code"] == "complexity"
+    assert output["snapshot"]["nodes"][-1]["name"] == "f"

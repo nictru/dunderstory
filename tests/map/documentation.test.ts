@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { JSDOM } from "jsdom";
-import { documentation } from "../../src/map/documentation";
+import { documentation } from "../../packages/vscode/src/map/documentation";
 
 const doc = new JSDOM().window.document;
 

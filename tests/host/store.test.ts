@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Point } from "../../contract/quality";
-import { Store } from "../../src/host/history/store";
+import { Store } from "../../packages/vscode/src/host/history/store";
 
 function point(): Point {
   const snapshot = JSON.parse(readFileSync("fixtures/snapshot.json", "utf8"));

@@ -2,22 +2,58 @@
 
 [![CI](https://github.com/nictru/dunderstory/actions/workflows/ci.yml/badge.svg)](https://github.com/nictru/dunderstory/actions/workflows/ci.yml)
 
-**Explore Python code visually in VS Code.** Zoom from a package to a method, see who calls it, then jump to the lines that make it hard to follow. Review saved changes against Git or a named checkpoint while keeping your selection across views.
+**Review Python code in VS Code or from the terminal.** Find a hard-to-follow function, see who depends on it and check what changed since the last commit. The map, file findings and command line share one static Python analyzer. Dunderstory runs locally without importing your project, running tests or calling a language model.
 
-[Install](#install) · [Review changes](#review-changes) · [Remote workspaces](#remote-workspaces) · [Follow a call](#follow-a-call) · [Find complex code](#find-complex-code) · [Build locally](#build-locally)
+[Install](#install) · [Findings by file](#findings-by-file) · [Command line](#command-line) · [Review changes](#review-changes) · [Remote workspaces](#remote-workspaces) · [Build locally](#build-locally)
 
-![Dunderstory maps 739 definitions in Griffe. The selected google module shows 23 members, three incoming links and five outgoing links in the inspector.](docs/screenshots/structure.png)
+![Dunderstory maps 739 definitions in Griffe. The selected google module shows 23 members, three incoming links and five outgoing links in the inspector.](https://raw.githubusercontent.com/nictru/dunderstory/main/docs/screenshots/structure.png)
 
 *The Structure view shows the source of Griffe 2.4.1. Larger boxes contain more definitions. Select a box to see its members, relationships and highest complexity score.*
 
 ## Install
 
-You need desktop VS Code 1.96 or newer, a trusted workspace and Python 3.11 or newer on the machine hosting the workspace. Dunderstory bundles [Griffe](https://github.com/mkdocstrings/griffe) and [Complexipy](https://github.com/rohaquinlop/complexipy). It scans saved files without importing your project or installing its dependencies.
+### VS Code
 
-1. Open the Extensions view, search for `@id:NicoTrummer.dunderstory` and choose **Install**.
-2. Right-click a Python package or folder in Explorer and choose **Dunderstory: Explore Folder**. The map opens in an editor tab and refreshes when you save.
+1. Open a trusted folder in desktop VS Code 1.96 or newer. Install [Dunderstory](https://marketplace.visualstudio.com/items?itemName=NicoTrummer.dunderstory) or search for `@id:NicoTrummer.dunderstory`.
+2. Select the **Dunderstory** icon in the Activity Bar to see results by file. To explore the map, right-click a Python package or folder in Explorer and choose **Dunderstory: Explore Folder**.
+3. Save your edits to update both views.
 
-For a development build, download the VSIX under **Artifacts** in a [successful CI run on main](https://github.com/nictru/dunderstory/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess) while signed in to GitHub, or [build it locally](#build-locally). Choose **Extensions → … → Install from VSIX…** and select the file.
+**You can start without installing Python, uv or pip.** The VSIX includes the Dunderstory wheel. On the first scan, the extension downloads [uv](https://docs.astral.sh/uv/) from PyPI, checks its size and SHA-256 digest, and uses it to install a private CPython 3.14.11 and hash-locked wheels for [Griffe](https://github.com/mkdocstrings/griffe) and [Complexipy](https://github.com/rohaquinlop/complexipy). Setup needs access to PyPI and GitHub from the workspace host. You can cancel it and retry with **Dunderstory: Refresh**.
+
+VS Code keeps these tools in Dunderstory’s extension storage on that host. Scans work offline once setup completes, until a required tool or dependency changes. Dunderstory leaves your PATH, project environment and VS Code interpreter selection alone.
+
+For a development build, download the VSIX from **Artifacts** in a [successful CI run on main](https://github.com/nictru/dunderstory/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess) or [build it locally](#build-locally). Choose **Extensions → … → Install from VSIX…** and select the file.
+
+## Findings by file
+
+Run **Dunderstory: Show Findings by File** to open the sidebar without opening the map. Expand a file to see its findings and line numbers. Select a finding to jump to the code, or use **Reveal in Map** to see the surrounding definitions. **Show Active File Only** follows the editor.
+
+![The Dunderstory sidebar lists complexity, nesting and defensive control flow findings in shipping.py. Selecting a row opens the function, and the Problems panel shows confirmed findings.](https://raw.githubusercontent.com/nictru/dunderstory/main/docs/screenshots/findings.png)
+
+*In this example, `quote_shipping` scores 31. The sidebar includes review candidates. Problems shows only confirmed findings.*
+
+To populate the bottom panel, choose **… → Show Confirmed Findings in Problems** in the sidebar or enable `dunderstory.quality.problems.enabled`. High findings appear as warnings and elevated findings as information. Diagnostics stay active with the map closed. Dunderstory hides results for files with unsaved edits until you save or revert them.
+
+## Command line
+
+The [Typer CLI](https://github.com/nictru/dunderstory/blob/main/docs/cli.md) runs independently of VS Code and Node.js. From this checkout, try the sample project with [uv](https://docs.astral.sh/uv/).
+
+```sh
+uv run --locked dunderstory health fixtures/shop-project
+uv run --locked dunderstory impact discount fixtures/shop-project --kind call
+uv run --locked dunderstory diff --base HEAD
+```
+
+Starting with the 0.4.0 release on PyPI, use `uvx` directly in a Python project or install once with `uv tool install dunderstory`.
+
+```sh
+uvx dunderstory health
+uvx dunderstory diff --base main
+uvx dunderstory diff --merge-base origin/main --fail-on high --format json
+uvx dunderstory report --base HEAD > review.md
+```
+
+Checks are advisory by default. In a comparison, `--fail-on high` fails for confirmed high findings that are new, are getting worse or occur on added code. Existing debt and review candidates stay visible. Both clients read optional [shared rules in pyproject.toml](https://github.com/nictru/dunderstory/blob/main/docs/cli.md#shared-settings).
 
 ## Review changes
 
@@ -27,13 +63,13 @@ Choose **Save checkpoint** before a task to capture existing edits. Save your ch
 - Choose a metric to explore the map, from complexity and coupling to duplicated lines, Git churn and imported coverage. Open **Timeline** to inspect historical maps without changing the checkout.
 - Choose **Report** for a repository summary or **Copy evidence** for a source-free Markdown brief about the current selection. Dunderstory runs static analysis locally. There are no model calls or automated code changes.
 
-The [quality review guide](docs/quality-review.md) explains the calculations, uncertainty, settings, storage controls and opt-in Problems integration.
+The [quality review guide](https://github.com/nictru/dunderstory/blob/main/docs/quality-review.md) explains the calculations, uncertainty, settings, storage controls and opt-in Problems integration.
 
 ### Remote workspaces
 
 Connect with **Remote - SSH**, **WSL** or **Dev Containers** and open your project. In that window, find Dunderstory in Extensions and install it on the remote host if prompted. For SSH, choose **Install in SSH: your-host**. Reload the window if VS Code asks.
 
-The scanner and complexity analysis run on the workspace host. The map opens in your desktop editor. Python 3.11+ must be available on the host. If VS Code inherits a Python path that only exists on your desktop, run **Preferences: Open Remote Settings (JSON)** and set `"dunderstory.pythonPath": ""` to search the remote PATH, or specify an absolute path on the host.
+The scanner and complexity analysis run on the workspace host. The map opens in your desktop editor. Dunderstory installs its own Python on each remote host, which needs access to PyPI and GitHub for the first scan.
 
 ## Explore a package
 
@@ -47,7 +83,7 @@ The screenshots follow one example in Griffe. The `google` module under `_intern
 
 With `_read_parameters` selected, choose **Relationships → Calls**. Two functions call it on the left. It calls four targets on the right, including `_read_block_items`. Click a neighbor to follow it, or choose **L225** under **Source references** to open that call in the editor.
 
-![The Calls graph centers on _read_parameters, with two callers on the left, four targets on the right and clickable source lines in the inspector.](docs/screenshots/relationships.png)
+![The Calls graph centers on _read_parameters, with two callers on the left, four targets on the right and clickable source lines in the inspector.](https://raw.githubusercontent.com/nictru/dunderstory/main/docs/screenshots/relationships.png)
 
 For a wider view, select a class to group links across its methods, or a module to see dependencies between files. **Overview** ranks connected modules and shows groups with circular imports. Filter by imports, inheritance, calls, type references or other class uses.
 
@@ -55,7 +91,7 @@ For a wider view, select a class to group links across its methods, or a module 
 
 Switch to **Complexity** with the same function selected. Four of the module’s 22 scored functions exceed the default limit of 15. The selected function scores 33. Under **Points by line**, line 272 contributes five points. Select it to see the control flow in context.
 
-![The complexity heatmap highlights _read_parameters in red. Its inspector shows a score of 33 and the contribution from each source line.](docs/screenshots/complexity.png)
+![The complexity heatmap highlights _read_parameters in red. Its inspector shows a score of 33 and the contribution from each source line.](https://raw.githubusercontent.com/nictru/dunderstory/main/docs/screenshots/complexity.png)
 
 In Complexity, **area shows total cognitive complexity**. A function or method gets space according to its score. Classes, modules and packages add up their visible scores. Zero and unscored items get a small minimum area. **Color shows the highest score** in each box, so one difficult method stands out even in a small module. Select a region to see its total and rank its functions and methods.
 
@@ -83,7 +119,7 @@ Adjust **Limit** to suit your team. Complexipy measures how difficult control fl
 
 - **Structure** includes folders, packages, modules, classes, functions and methods in saved `.py` files. Package initializers belong to their package. Properties and attributes appear in the inspector. Imported aliases, inherited members and runtime-generated definitions have no separate boxes.
 - **Relationships** follow statically resolved references within the analysis root, including explicit imports, aliases, re-exports and some simple receiver assignments. Each source, target and relationship kind links to its first matching line. Runtime dispatch and ambiguous bindings can leave gaps. Cycles can include local, conditional and type-checking imports, so a cycle alone does not imply a runtime failure.
-- **Complexity** uses Complexipy 9.0.0 in a WebAssembly worker on the workspace host. It scores functions and methods matched to the map. Module-level scripts, properties represented as attributes and ignored or unmatched definitions have no individual scores.
+- **Complexity** uses the native Complexipy 9.0.0 Python package on the workspace host. It scores functions and methods matched to the map. Module-level scripts, properties represented as attributes and ignored or unmatched definitions have no individual scores.
 
 The scanner skips symlinks, virtual environments, VCS and cache directories, `node_modules`, `build` and `dist`. The explorer reuses one tab per window. Closing it clears the view state. The selected folder sets the initial focus. Dunderstory analyzes its enclosing Git repository within the trusted workspace folder, or the workspace folder itself without Git. Named checkpoints and a bounded Git cache retain source-free measurements on the workspace host. Clear them with **More… → Manage local data**.
 
@@ -91,7 +127,8 @@ The scanner skips symlinks, virtual environments, VCS and cache directories, `no
 
 | Symptom | What to check |
 | --- | --- |
-| Python cannot be found | Set `dunderstory.pythonPath` in User Settings or [Remote Settings](#remote-workspaces) to an absolute Python 3.11+ executable path. Otherwise Dunderstory tries `py -3` on Windows, then `python3` and `python` on PATH. |
+| No managed runtime or compatible Complexipy wheel | Check the workspace host’s operating system and architecture. On Windows ARM64, Dunderstory needs x64 emulation. |
+| First scan cannot finish setup | Check that the workspace host can reach PyPI, `files.pythonhosted.org` and GitHub release downloads. Ensure VS Code’s extension storage is writable and allows executables, then refresh. |
 | Definitions are missing | Save the file, check **Public only** and open **View issues**. Files with syntax errors, unsupported encodings or sizes above 2 MiB can be skipped. |
 | The map is stale | A failed refresh keeps the last successful view and disables source navigation. Fix the issue and choose **Retry**. |
 | A scan exceeds 30 seconds or the snapshot exceeds 32 MiB | Set `dunderstory.quality.exclude` or open a smaller workspace. |
@@ -99,7 +136,7 @@ The scanner skips symlinks, virtual environments, VCS and cache directories, `no
 
 ## Build locally
 
-Use Node.js 24, npm, uv, Python 3.11+ and Google Chrome. To use a different Chromium executable, set `CHROMIUM_PATH`.
+To build both packages, use Node.js 24, npm, uv, a supported CPython and Google Chrome. To use a different Chromium executable, set `CHROMIUM_PATH`.
 
 ```sh
 npm ci
@@ -107,30 +144,36 @@ uv sync --locked
 npm run verify
 ```
 
-This builds the extension, runs the headless checks and writes `dunderstory-<version>.vsix` at the repository root. Set `DUNDERSTORY_TEST_PYTHON` to test a particular interpreter. For a development build, run `npm run build`, press **F5** and explore `src/shop` in the sample project.
+This produces `dunderstory-<version>.vsix` and `dist/dunderstory-<version>-py3-none-any.whl`. For Python development alone, run `uv run --locked pytest` and `uv build --wheel`. To launch the extension in the sample workspace, run `npm run build` and press **F5**.
 
 ### Continuous integration
 
-Pull requests and pushes to `main` run type checks, unit tests, a headless Chrome walkthrough, a 10,000-definition scale test and extracted VSIX checks. Linux covers Python 3.11 and 3.15. macOS and Windows use Python 3.14.
+Pull requests and pushes to `main` run linting, type checks, unit tests, a headless Chrome walkthrough, 10,000-definition scale tests, a CLI installation from the wheel and an extracted VSIX scan. Linux covers Python 3.11 and 3.15. macOS and Windows use Python 3.14. The `npm run test:managed` check exercises the first download, cancellation, offline reuse and dependency repair with an empty PATH on all three operating systems.
 
-Linux on Python 3.15 also runs VS Code under Xvfb, tests the extension host and installs the VSIX in a disposable profile. The job uploads the tested VSIX for 14 days. Running `npm run verify:desktop` locally opens VS Code windows.
+The Linux job also runs the real VS Code extension host and installs the VSIX under Xvfb in a disposable profile. Both checks use Dunderstory’s managed Python. The job uploads both tested packages for 14 days. See the [installed extension walkthrough](https://github.com/nictru/dunderstory/blob/main/docs/smoke-test.md) for headless commands.
 
 ### Publish a release
 
-The [Marketplace release workflow](https://github.com/nictru/dunderstory/actions/workflows/release.yml) publishes only when a stable version tag is pushed. Use `npm version patch --no-git-tag-version` (or `minor` or `major`) to update the extension and npm lockfile. Commit those changes and get them onto `main`. From that commit on an up-to-date local `main`, run
+The [release workflow](https://github.com/nictru/dunderstory/actions/workflows/release.yml) publishes the verified VSIX to the Marketplace and the matching Python wheel to PyPI. Both jobs compare the downloaded wheel with the copy inside the VSIX before uploading. Each job uses its own GitHub environment and short-lived identity.
+
+Configure [Marketplace Trusted Publishing](https://developer.microsoft.com/blog/trusted-publishing-visual-studio-marketplace/) for publisher `NicoTrummer` and environment `marketplace`. Before the first Python release, register a [pending PyPI publisher](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/) for project `dunderstory` with environment `pypi`. Both policies use owner `nictru`, repository `dunderstory` and workflow `release.yml`. A manual run on `main` tests the artifact handoff, Marketplace authentication and Python packaging without uploading. PyPI authentication is exercised on a release tag.
+
+Update both manifests and lockfiles together, then commit the changes on `main`.
 
 ```sh
-tag="v$(node -p 'require("./package.json").version')"
+uv version --bump patch --no-sync
+npm version "$(uv version --short)" --workspaces --include-workspace-root --no-git-tag-version
+npm run verify
+```
+
+Push a stable tag from the matching commit on `main` when ready to publish. The workflow checks that the commit belongs to `main` and the tag matches the Python project, npm workspace and extension versions.
+
+```sh
+tag="v$(uv version --short)"
 git tag -a "$tag" -m "Dunderstory $tag"
 git push origin "refs/tags/$tag"
 ```
 
-The tag must match `package.json` exactly, for example `v0.3.0` for `0.3.0`. The workflow checks that the commit is on `main`, runs the complete CI matrix and publishes the same VSIX that passed the installed-extension tests. Re-running a successful release skips the existing Marketplace version.
-
-Use **Run workflow** on `main` to test the full build, artifact download and Marketplace authentication without publishing. [Trusted Publishing](https://developer.microsoft.com/blog/trusted-publishing-visual-studio-marketplace/) authorizes `nictru/dunderstory`, workflow `release.yml`, environment `marketplace` under the `NicoTrummer` publisher. Only the final job can request an OIDC token.
-
 ### Implementation notes
 
-The build generates TypeScript types and validators from the JSON schema. The isolated Python scanner passes decoded source to the scoring worker on the same machine. The webview receives a validated snapshot with definitions, links, scores and line contributions.
-
-To regenerate the bundled Complexipy bindings, run `scripts/rebuild-complexipy.sh` with Rust’s `wasm32-unknown-unknown` target and wasm-bindgen-cli 0.2.117 installed. The script checks the upstream commit and builds with its locked dependencies. Update the bundled notices when changing dependency versions.
+`src/dunderstory` owns file discovery, Git reads, parsing, metrics, dependency analysis, comparisons and reports. The Typer commands and the editor bridge share this Python API. The TypeScript client in `packages/vscode` manages VS Code integration, workspace-local history storage and the webview. The build generates snapshot validators from the versioned contract and packages the same wheel the CLI installation tests exercise.

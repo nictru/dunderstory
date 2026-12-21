@@ -1,249 +1,14 @@
 {
-  "name": "dunderstory",
-  "displayName": "Dunderstory — Python Code Explorer",
-  "icon": "dist/icon.png",
-  "description": "Explore Python structure, trace dependencies and calls, and find cognitive complexity hotspots with Griffe and Complexipy.",
-  "version": "0.3.0",
-  "publisher": "NicoTrummer",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/nictru/dunderstory.git"
-  },
-  "engines": {
-    "vscode": "^1.96.0"
-  },
-  "categories": [
-    "Visualization",
-    "Programming Languages",
-    "Other"
+  "name": "dunderstory-workspace",
+  "private": true,
+  "version": "0.4.0",
+  "workspaces": [
+    "packages/vscode"
   ],
-  "keywords": [
-    "python",
-    "griffe",
-    "treemap",
-    "visualization"
-  ],
-  "main": "./dist/extension.js",
-  "extensionKind": [
-    "workspace"
-  ],
-  "capabilities": {
-    "untrustedWorkspaces": {
-      "supported": false
-    },
-    "virtualWorkspaces": {
-      "supported": false
-    }
-  },
-  "contributes": {
-    "commands": [
-      {
-        "command": "dunderstory.exploreFolder",
-        "title": "Dunderstory: Explore Folder"
-      },
-      {
-        "command": "dunderstory.revealCurrentSymbol",
-        "title": "Dunderstory: Reveal Current Symbol"
-      },
-      {
-        "command": "dunderstory.refresh",
-        "title": "Dunderstory: Refresh",
-        "icon": "$(refresh)"
-      }
-    ],
-    "menus": {
-      "explorer/context": [
-        {
-          "command": "dunderstory.exploreFolder",
-          "when": "explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote)",
-          "group": "navigation@20"
-        }
-      ],
-      "editor/context": [
-        {
-          "command": "dunderstory.revealCurrentSymbol",
-          "when": "editorLangId == python && (resourceScheme == file || resourceScheme == vscode-remote)",
-          "group": "navigation@20"
-        }
-      ]
-    },
-    "configuration": {
-      "title": "Dunderstory",
-      "properties": {
-        "dunderstory.pythonPath": {
-          "type": "string",
-          "scope": "machine",
-          "default": "",
-          "description": "Absolute path to Python 3.11+ on the machine hosting the workspace. For SSH, WSL or containers, configure this in Remote Settings. Leave empty to use that machine’s PATH."
-        },
-        "dunderstory.quality.thresholds": {
-          "scope": "resource",
-          "type": "object",
-          "default": {},
-          "description": "Warning and high limits by metric, for example cognitive [15, 30]. Use descending cutoffs for coverage, cohesion and maintainability.",
-          "additionalProperties": {
-            "type": "array",
-            "minItems": 2,
-            "maxItems": 2,
-            "items": {
-              "type": "number",
-              "minimum": 0
-            }
-          }
-        },
-        "dunderstory.quality.enabledRules": {
-          "scope": "resource",
-          "type": "object",
-          "default": {},
-          "description": "Enable or disable individual findings by rule ID.",
-          "additionalProperties": {
-            "type": "boolean"
-          }
-        },
-        "dunderstory.quality.exclude": {
-          "scope": "resource",
-          "type": "array",
-          "default": [],
-          "description": "Exclude paths relative to the analysis root. Use * for a component and ** across directories.",
-          "items": {
-            "type": "string"
-          }
-        },
-        "dunderstory.quality.testPatterns": {
-          "scope": "resource",
-          "type": "array",
-          "default": [
-            "**/tests/**",
-            "**/test_*.py",
-            "**/*_test.py"
-          ],
-          "description": "Paths classified as tests in quality reviews.",
-          "items": {
-            "type": "string"
-          }
-        },
-        "dunderstory.quality.layers": {
-          "scope": "resource",
-          "type": "object",
-          "default": {},
-          "description": "Architecture layer names mapped to repository-relative path patterns.",
-          "additionalProperties": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "dunderstory.quality.dependencyRules": {
-          "scope": "resource",
-          "type": "array",
-          "default": [],
-          "description": "Directed dependency rules. Use from, to, allow and kinds.",
-          "items": {
-            "type": "object",
-            "required": [
-              "from",
-              "to",
-              "allow",
-              "kinds"
-            ],
-            "properties": {
-              "from": {
-                "type": "string"
-              },
-              "to": {
-                "type": "string"
-              },
-              "allow": {
-                "type": "boolean"
-              },
-              "kinds": {
-                "type": "array",
-                "items": {
-                  "enum": [
-                    "import",
-                    "inherit",
-                    "call",
-                    "use",
-                    "type"
-                  ]
-                }
-              }
-            }
-          }
-        },
-        "dunderstory.quality.exceptions": {
-          "scope": "resource",
-          "type": "array",
-          "default": [],
-          "description": "Accepted exceptions with rule, subject, reason and optional expiry date.",
-          "items": {
-            "type": "object",
-            "required": [
-              "rule",
-              "subject",
-              "reason"
-            ],
-            "properties": {
-              "rule": {
-                "type": "string"
-              },
-              "subject": {
-                "type": "string"
-              },
-              "reason": {
-                "type": "string"
-              },
-              "expiry": {
-                "type": "string"
-              }
-            }
-          }
-        },
-        "dunderstory.quality.coveragePath": {
-          "scope": "resource",
-          "type": "string",
-          "default": "",
-          "description": "Existing coverage.py JSON report relative to the workspace folder. Leave empty to disable."
-        },
-        "dunderstory.quality.coveragePathMappings": {
-          "scope": "resource",
-          "type": "object",
-          "default": {},
-          "description": "Map report directory prefixes to directories relative to the analysis root.",
-          "additionalProperties": {
-            "type": "string"
-          }
-        },
-        "dunderstory.quality.problems.enabled": {
-          "scope": "resource",
-          "type": "boolean",
-          "default": false,
-          "description": "Show confirmed live findings in Problems while the map is open."
-        },
-        "dunderstory.quality.history.maxPoints": {
-          "scope": "resource",
-          "type": "integer",
-          "default": 100,
-          "description": "Maximum cached Git points. Named checkpoints are kept separately.",
-          "minimum": 1,
-          "maximum": 1000
-        },
-        "dunderstory.quality.history.maxMiB": {
-          "scope": "resource",
-          "type": "integer",
-          "default": 128,
-          "description": "Maximum Git history cache size in MiB.",
-          "minimum": 1,
-          "maximum": 2048
-        }
-      }
-    }
-  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "contract": "node scripts/contract.mjs",
-    "typecheck": "tsc --noEmit && uv run --frozen mypy python",
+    "typecheck": "tsc --noEmit && uv run --locked mypy src/dunderstory",
     "typecheck:host": "tsc -p tsconfig.host.json",
     "typecheck:map": "tsc -p tsconfig.map.json",
     "test:contract": "tsx --test tests/contract/*.test.ts && uv run --frozen pytest -q tests/contract",
@@ -252,13 +17,18 @@
     "test:scanner": "uv run --frozen pytest -q tests/scanner",
     "test:integration": "node scripts/integration.mjs",
     "test:scale": "tsx --test tests/scale/*.test.ts",
-    "test": "npm run test:contract && npm run test:scanner && npm run test:host && npm run test:map",
+    "test": "npm run test:contract && npm run test:scanner && npm run test:host && npm run test:map && npm run test:core",
     "package:vsix": "node scripts/package.mjs",
-    "test:vsix": "node --test tests/packaging/*.test.mjs",
-    "verify": "npm run build && npm run typecheck && npm test && npm run test:headless && npm run test:scale && npm run package:vsix && npm run test:vsix",
+    "test:vsix": "tsx --test tests/packaging/archive.test.mjs",
+    "test:managed": "tsx --test tests/packaging/managed.test.ts",
+    "verify": "npm run build && npm run lint:python && npm run typecheck && npm test && npm run test:headless && npm run test:scale && npm run package:vsix && npm run test:vsix && npm run test:packed-cli",
     "test:installed": "node scripts/smoke.mjs",
     "test:headless": "tsx --test tests/headless/*.test.ts",
-    "verify:desktop": "npm run verify && npm run test:integration && npm run test:installed"
+    "verify:desktop": "npm run verify && npm run test:integration && npm run test:installed",
+    "cli": "uv run --locked dunderstory",
+    "test:packed-cli": "uv run --locked pytest -q tests/packaging/test_wheel.py",
+    "test:core": "uv run --locked pytest -q tests/core",
+    "lint:python": "uv run --locked ruff check src/dunderstory tests/core tests/scanner tests/contract tests/packaging packages/vscode/bootstrap.py scripts && uv run --locked ruff format --check src/dunderstory tests/core tests/scanner tests/contract tests/packaging packages/vscode/bootstrap.py scripts"
   },
   "devDependencies": {
     "@types/d3-hierarchy": "^3.1.7",

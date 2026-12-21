@@ -4,8 +4,11 @@ dist/
 .venv/
 .vscode-test/
 *.vsix
+/packages/vscode/README.md
+/packages/vscode/THIRD_PARTY_NOTICES.md
 __pycache__/
 *.pyc
 .mypy_cache/
 .pytest_cache/
+.ruff_cache/
 .DS_Store

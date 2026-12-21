@@ -5,7 +5,7 @@
       "name": "Explore the sample project",
       "type": "extensionHost",
       "request": "launch",
-      "args": ["--extensionDevelopmentPath=${workspaceFolder}", "${workspaceFolder}/fixtures/shop-project"],
+      "args": ["--extensionDevelopmentPath=${workspaceFolder}/packages/vscode", "${workspaceFolder}/fixtures/shop-project"],
       "preLaunchTask": "npm: build"
     }
   ]

@@ -1,13 +1,41 @@
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
 [project]
-name = "dunderstory-scanner"
-version = "0.3.0"
-requires-python = ">=3.11"
-dependencies = ["griffelib==2.4.1"]
+name = "dunderstory"
+version = "0.4.0"
+description = "Static Python code health, dependency analysis and Git change reviews for the terminal and VS Code"
+readme = "README.md"
+requires-python = ">=3.11,<3.16"
+dependencies = [
+    "complexipy==9.0.0",
+    "griffelib==2.4.1",
+    "typer>=0.16,<1",
+]
+
+[project.urls]
+Repository = "https://github.com/nictru/dunderstory"
+Documentation = "https://github.com/nictru/dunderstory/blob/main/docs/cli.md"
+
+[project.scripts]
+dunderstory = "dunderstory.cli:main"
 
 [dependency-groups]
-dev = ["mypy>=1.15", "pytest>=8", "jsonschema>=4"]
+# Lock the platform-specific uv downloads for VS Code without installing uv into the Python project.
+vscode-runtime = ["uv==0.14.0"]
+dev = ["mypy>=1.15", "pytest>=8", "jsonschema>=4", "ruff>=0.14"]
 
 [tool.mypy]
 python_version = "3.11"
 check_untyped_defs = true
 warn_unused_ignores = true
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/core", "tests/scanner", "tests/contract"]

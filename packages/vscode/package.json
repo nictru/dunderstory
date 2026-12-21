@@ -1,0 +1,343 @@
+{
+  "name": "dunderstory",
+  "displayName": "Dunderstory — Python Code Explorer",
+  "icon": "dist/icon.png",
+  "description": "Explore Python repositories, trace dependencies, compare Git revisions and review quality findings by file.",
+  "version": "0.4.0",
+  "publisher": "NicoTrummer",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nictru/dunderstory.git"
+  },
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Visualization",
+    "Programming Languages",
+    "Other"
+  ],
+  "keywords": [
+    "python",
+    "griffe",
+    "treemap",
+    "visualization"
+  ],
+  "main": "./dist/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "dunderstory.exploreFolder",
+        "title": "Dunderstory: Explore Folder"
+      },
+      {
+        "command": "dunderstory.revealCurrentSymbol",
+        "title": "Dunderstory: Reveal Current Symbol"
+      },
+      {
+        "command": "dunderstory.refresh",
+        "title": "Dunderstory: Refresh",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "dunderstory.showFindings",
+        "title": "Dunderstory: Show Findings by File"
+      },
+      {
+        "command": "dunderstory.openMap",
+        "title": "Dunderstory: Open Map",
+        "icon": "$(map)"
+      },
+      {
+        "command": "dunderstory.filterActive",
+        "title": "Dunderstory: Show Active File Only",
+        "icon": "$(filter)",
+        "toggled": "dunderstory.activeFileOnly"
+      },
+      {
+        "command": "dunderstory.chooseRoot",
+        "title": "Dunderstory: Choose Analysis Folder…",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "dunderstory.toggleProblems",
+        "title": "Dunderstory: Show Confirmed Findings in Problems",
+        "icon": "$(warning)",
+        "toggled": "config.dunderstory.quality.problems.enabled"
+      },
+      {
+        "command": "dunderstory.mapFinding",
+        "title": "Dunderstory: Reveal in Map",
+        "icon": "$(map)"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "dunderstory.exploreFolder",
+          "when": "explorerResourceIsFolder && (resourceScheme == file || resourceScheme == vscode-remote)",
+          "group": "navigation@20"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "dunderstory.revealCurrentSymbol",
+          "when": "editorLangId == python && (resourceScheme == file || resourceScheme == vscode-remote)",
+          "group": "navigation@20"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "dunderstory.filterActive",
+          "when": "false"
+        },
+        {
+          "command": "dunderstory.chooseRoot",
+          "when": "false"
+        },
+        {
+          "command": "dunderstory.toggleProblems",
+          "when": "false"
+        },
+        {
+          "command": "dunderstory.mapFinding",
+          "when": "false"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "dunderstory.openMap",
+          "when": "view == dunderstory.findings",
+          "group": "navigation@1"
+        },
+        {
+          "command": "dunderstory.filterActive",
+          "when": "view == dunderstory.findings",
+          "group": "navigation@2"
+        },
+        {
+          "command": "dunderstory.refresh",
+          "when": "view == dunderstory.findings",
+          "group": "navigation@3"
+        },
+        {
+          "command": "dunderstory.chooseRoot",
+          "when": "view == dunderstory.findings",
+          "group": "1_settings@1"
+        },
+        {
+          "command": "dunderstory.toggleProblems",
+          "when": "view == dunderstory.findings",
+          "group": "1_settings@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "dunderstory.mapFinding",
+          "when": "view == dunderstory.findings && viewItem == dunderstory.finding",
+          "group": "inline"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Dunderstory",
+      "properties": {
+        "dunderstory.quality.thresholds": {
+          "scope": "resource",
+          "type": "object",
+          "default": {},
+          "description": "Warning and high limits by metric, for example cognitive [15, 30]. Use descending cutoffs for coverage, cohesion and maintainability.",
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "dunderstory.quality.enabledRules": {
+          "scope": "resource",
+          "type": "object",
+          "default": {},
+          "description": "Enable or disable individual findings by rule ID.",
+          "additionalProperties": {
+            "type": "boolean"
+          }
+        },
+        "dunderstory.quality.exclude": {
+          "scope": "resource",
+          "type": "array",
+          "default": [],
+          "description": "Exclude paths relative to the analysis root. Use * for a component and ** across directories.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "dunderstory.quality.testPatterns": {
+          "scope": "resource",
+          "type": "array",
+          "default": [
+            "**/tests/**",
+            "**/test/**",
+            "**/test_*.py",
+            "**/*_test.py"
+          ],
+          "description": "Paths classified as tests in quality reviews.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "dunderstory.quality.layers": {
+          "scope": "resource",
+          "type": "object",
+          "default": {},
+          "description": "Architecture layer names mapped to repository-relative path patterns.",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "dunderstory.quality.dependencyRules": {
+          "scope": "resource",
+          "type": "array",
+          "default": [],
+          "description": "Directed dependency rules. Use from, to, allow and kinds.",
+          "items": {
+            "type": "object",
+            "required": [
+              "from",
+              "to",
+              "allow",
+              "kinds"
+            ],
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "allow": {
+                "type": "boolean"
+              },
+              "kinds": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "import",
+                    "inherit",
+                    "call",
+                    "use",
+                    "type"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "dunderstory.quality.exceptions": {
+          "scope": "resource",
+          "type": "array",
+          "default": [],
+          "description": "Accepted exceptions with rule, subject, reason and optional expiry date.",
+          "items": {
+            "type": "object",
+            "required": [
+              "rule",
+              "subject",
+              "reason"
+            ],
+            "properties": {
+              "rule": {
+                "type": "string"
+              },
+              "subject": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "expiry": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "dunderstory.quality.coveragePath": {
+          "scope": "resource",
+          "type": "string",
+          "default": "",
+          "description": "Existing coverage.py JSON report relative to the workspace folder. Leave empty to disable."
+        },
+        "dunderstory.quality.coveragePathMappings": {
+          "scope": "resource",
+          "type": "object",
+          "default": {},
+          "description": "Map report directory prefixes to directories relative to the analysis root.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "dunderstory.quality.problems.enabled": {
+          "scope": "resource",
+          "type": "boolean",
+          "default": false,
+          "description": "Analyze the selected workspace on startup and show confirmed findings in Problems, even when the map is closed."
+        },
+        "dunderstory.quality.history.maxPoints": {
+          "scope": "resource",
+          "type": "integer",
+          "default": 100,
+          "description": "Maximum cached Git points. Named checkpoints are kept separately.",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "dunderstory.quality.history.maxMiB": {
+          "scope": "resource",
+          "type": "integer",
+          "default": 128,
+          "description": "Maximum Git history cache size in MiB.",
+          "minimum": 1,
+          "maximum": 2048
+        }
+      }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "dunderstory",
+          "title": "Dunderstory",
+          "icon": "assets/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "dunderstory": [
+        {
+          "id": "dunderstory.findings",
+          "name": "Findings",
+          "contextualTitle": "Dunderstory"
+        }
+      ]
+    }
+  },
+  "private": true,
+  "activationEvents": [
+    "onStartupFinished"
+  ]
+}

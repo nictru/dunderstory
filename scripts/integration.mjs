@@ -16,8 +16,9 @@ const env = await testProfile();
 try {
   await runTests({
     vscodeExecutablePath: env.executable,
-    extensionDevelopmentPath: process.cwd(),
+    extensionDevelopmentPath: resolve("packages/vscode"),
     extensionTestsPath,
+    extensionTestsEnv: { DUNDERSTORY_TEST_STORAGE: resolve(env.profile, "test-storage") },
     launchArgs: [env.workspace, ...env.flags, "--disable-extensions", "--disable-telemetry"],
   });
 } finally {

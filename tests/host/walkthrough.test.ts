@@ -3,12 +3,10 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, realpath, rm, writeFile, mkdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { ReviewController, type ReviewUI } from "../../src/host/controller";
-import { Points } from "../../src/host/points";
-import { defaults } from "../../src/host/quality";
-import { openScope } from "../../src/host/repository";
-import { settings } from "../../src/host/evidence";
+import { join } from "node:path";
+import { ReviewController, type ReviewUI } from "../../packages/vscode/src/host/controller";
+import { testRuntime } from "../engine";
+import { Dunderstory } from "../../packages/vscode/src/host/project";
 import type { ReviewView, ReviewIntent, EventData } from "../../contract/review";
 import { isReviewIntent } from "../../contract/review";
 
@@ -36,24 +34,14 @@ test("Shop and Admin share a saved review, a checkpoint and a read-only Git time
   git("commit", "-qm", "First " + sentinel);
   await writeFile(cart, original + "\n# comment\n");
   git("commit", "-qam", "Second");
-  const repo = await openScope(shop, root);
   const runtime = {
-    workspace: root,
-    extension: process.cwd(),
-    python:
-      process.env.DUNDERSTORY_TEST_PYTHON ||
-      resolve(process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python"),
+    ...testRuntime(root),
     storage: join(temp, "storage"),
   };
-  const options = settings(
-    (k) => (k === "thresholds" ? { cognitive: [1, 2] } : k === "problems.enabled" ? true : undefined),
-    defaults,
-  );
   let copied = "",
     diagnostics = false,
     chosen = "";
   const ui: ReviewUI = {
-    settings: () => options,
     pick: async () => chosen,
     input: async () => "Before",
     confirm: async () => true,
@@ -68,7 +56,10 @@ test("Shop and Admin share a saved review, a checkpoint and a read-only Git time
   let view: ReviewView | undefined;
   const events: EventData[] = [];
   const setup = async () => {
-    const points = new Points(repo, runtime, options);
+    const points = await Dunderstory.open(shop, {
+      ...runtime,
+      override: (key) => (key === "thresholds" ? { cognitive: [1, 2] } : undefined),
+    });
     const review = new ReviewController(points, ui);
     const snapshot = await review.scan(new AbortController().signal);
     review.connect((e) => {

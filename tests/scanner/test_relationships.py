@@ -1,12 +1,6 @@
-import importlib.util
 import textwrap
-from pathlib import Path
 
-RUNNER = Path(__file__).resolve().parents[2] / "python" / "runner.py"
-spec = importlib.util.spec_from_file_location("runner", RUNNER)
-assert spec and spec.loader
-runner = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(runner)
+from dunderstory.project import Project
 
 
 def relationships(root, files):
@@ -15,12 +9,9 @@ def relationships(root, files):
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(code, encoding="utf-8")
-    snapshot = runner.scan(root)
+    snapshot = Project.open(root).capture()["snapshot"]
     assert snapshot["issues"] == []
-    names = {
-        node["id"]: node["qualifiedName"].split(".", 1)[-1]
-        for node in snapshot["nodes"]
-    }
+    names = {node["id"]: node["qualifiedName"].split(".", 1)[-1] for node in snapshot["nodes"]}
     resolved = {
         (names[edge["source"]], names[edge["target"]], edge["kind"]): edge["line"]
         for edge in snapshot["relationships"]

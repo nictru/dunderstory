@@ -9,6 +9,14 @@
 5. Check **Review candidates** separately. A wrapper may provide a useful seam, and code with no detected internal callers can be a public entry point. A fall in peak complexity can hide rising total complexity after a split. Check the underlying locations before accepting a recommendation.
 6. Use **Report** for a repository summary or **Review region** for the selected subtree. **Copy finding** copies one item. **Copy evidence** puts the selected region’s Markdown on the clipboard. The brief includes symbol names and file paths that may be confidential. Review them before sharing.
 
+## Findings by file
+
+Open **Dunderstory: Show Findings by File** or select the Activity Bar icon. Expand a file to see the line and definition for each finding. Click to open source, or use **Reveal in Map** on a row to inspect the surrounding code. **Show Active File Only** follows the editor. Use **Choose Analysis Folder…** to switch repositories in a multi-root workspace.
+
+The sidebar always reflects saved work. Visiting an older commit in the map leaves these live results in place. A cycle or duplicate group can have a location in several files. The sidebar shows one entry in each affected file, so its count can exceed the number of distinct findings in the map. Unsaved files are hidden until saved or reverted. A failed refresh clears live findings until analysis succeeds.
+
+Select **… → Show Confirmed Findings in Problems** in the sidebar to enable diagnostics. High findings appear as warnings and elevated findings as information. Candidates, accepted exceptions and findings with partial evidence stay out of Problems. The integration defaults to off. When enabled, it works without an open map or sidebar. The panel pauses diagnostics during historical playback. Return to saved work or close the map to resume. Disable the setting to clear the diagnostics.
+
 ## Reading the evidence
 
 Health ranks high findings first, followed by elevated findings. Changes separates regressions, improvements, existing findings, new subjects, uncertain evidence and candidates. Priority also considers context such as frequent modification and known production dependents. The order is deterministic for the same data, active rules and exception dates. There is no overall grade.
@@ -42,7 +50,7 @@ The history cache defaults to 100 Git points or 128 MiB, whichever limit is reac
 
 ## Settings
 
-Use **More… → Quality settings** or VS Code's settings editor. Here is an example for a workspace with a data-access layer and a presentation layer.
+To share rules with the command line, use the optional [pyproject.toml settings](cli.md#shared-settings) in the analysis root. Explicit VS Code settings override shared rules. Object entries merge by key, while lists replace shared lists. Use **More… → Quality settings** or VS Code's settings editor. Here is an example for a workspace with a data-access layer and a presentation layer.
 
 ```json
 {
@@ -73,5 +81,3 @@ Use **More… → Quality settings** or VS Code's settings editor. Here is an ex
 Globs are relative to the analysis root. `*` matches within one path component and `**` can span directories. Layer allow lists restrict only the declared source and edge kinds. Empty kinds select all. Overlapping or conflicting rules are flagged. Use descending thresholds for coverage, cohesion and maintainability. Exceptions match a rule plus a qualified name, internal ID or path pattern. Hover a finding to see its rule ID. Measurements remain visible.
 
 `coveragePath` is relative to the workspace. Accepts coverage.py JSON with executed, missing and excluded lines. Prefix mappings resolve report paths against the analysis root. Ordinary reports are unverified even if recent. An optional per-file `source_sha256` matching the exact file bytes verifies that file. A mismatch or older undigested report is stale. Only verified observations on both sides support measured coverage deltas. No coverage is transferred from saved files to a Git revision.
-
-Problems integration defaults to off. When enabled, only confirmed, unsuppressed findings with live source anchors appear while the tab is open. Warnings are advisory. Dirty files, historical playback, failed refreshes and closing the tab clear affected diagnostics.

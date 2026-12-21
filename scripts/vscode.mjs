@@ -19,7 +19,6 @@ export async function testProfile() {
   await writeFile(
     join(profile, "User/settings.json"),
     JSON.stringify({
-      "dunderstory.pythonPath": process.env.DUNDERSTORY_TEST_PYTHON || "",
       "telemetry.telemetryLevel": "off",
       "extensions.autoCheckUpdates": false,
       "extensions.autoUpdate": false,

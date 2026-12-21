@@ -4,8 +4,9 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { ExplorerSession, type PanelPort } from "../../src/host/session";
-import { scanWithPython } from "../../src/host/python";
+import { ExplorerSession, type PanelPort } from "../../packages/vscode/src/host/session";
+import { testRuntime } from "../engine";
+import { Dunderstory } from "../../packages/vscode/src/host/project";
 import type { Source } from "../../contract/protocol";
 
 test("real scanner and session drive the bundled webview without a desktop window", async (t) => {
@@ -14,7 +15,8 @@ test("real scanner and session drive the bundled webview without a desktop windo
   const root = join(folder, "shop");
   await cp("fixtures/shop-project/src/shop", root, { recursive: true });
   const modulePath = join(root, "orders.py");
-  const example = "Compute ``(front - back) / (1 + 10 ** (slope * (x + pec50))) + back``. See :meth:`shop.orders.Order.total`.";
+  const example =
+    "Compute ``(front - back) / (1 + 10 ** (slope * (x + pec50))) + back``. See :meth:`shop.orders.Order.total`.";
   // Use Python string escapes to keep the fixture's source locations unchanged.
   const source = await readFile(modulePath, "utf8");
   await writeFile(modulePath, source.replace("Order management.", "Order management.\\n\\n" + example));
@@ -27,9 +29,7 @@ test("real scanner and session drive the bundled webview without a desktop windo
   page.setDefaultTimeout(5000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const python =
-    process.env.DUNDERSTORY_TEST_PYTHON ||
-    resolve(process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python");
+  const project = await Dunderstory.open(root, testRuntime(root));
   let send!: (message: unknown) => void;
   let savedChange!: () => void;
   let opened: Source | undefined;
@@ -59,7 +59,7 @@ test("real scanner and session drive the bundled webview without a desktop windo
       const timer = setTimeout(handler, ms);
       return { dispose: () => clearTimeout(timer) };
     },
-    scan: (dir, signal) => scanWithPython(dir.path, process.cwd(), python, signal),
+    scan: async (_, signal) => (await project.get(signal)).snapshot,
     openSource: async (_, source) => {
       opened = source;
     },
@@ -87,7 +87,7 @@ test("real scanner and session drive the bundled webview without a desktop windo
         body: '<!DOCTYPE html><link href="/map.css" rel="stylesheet"><body class="vscode-dark"><div id="app"></div><script nonce="test" src="/map.js"></script>',
       });
     if (!["map.css", "map.js", "icon.png"].includes(name)) return route.abort();
-    await route.fulfill({ path: resolve("dist", name) });
+    await route.fulfill({ path: resolve("packages/vscode/dist", name) });
   });
   await page.goto("https://dunderstory.test/");
   assert.equal(await page.locator(".product-name").innerText(), "Dunderstory");
@@ -101,7 +101,9 @@ test("real scanner and session drive the bundled webview without a desktop windo
   const moduleDoc = orders.locator(".tile-doc");
   assert.equal(await moduleDoc.innerText(), "Order management.");
   const docBox = await moduleDoc.boundingBox();
-  const classBox = await page.getByRole("button", { name: "Class shop.orders.Order", exact: true }).boundingBox();
+  const classBox = await page
+    .getByRole("button", { name: "Class shop.orders.Order", exact: true })
+    .boundingBox();
   assert.ok(docBox && classBox && docBox.y + docBox.height <= classBox.y);
   await orders.dblclick({ position: { x: 14, y: 12 } });
   await page.locator("[data-crumb-id]").filter({ hasText: "orders" }).waitFor();
@@ -155,7 +157,9 @@ test("real scanner and session drive the bundled webview without a desktop windo
   await top.filter({ hasText: "complicated" }).waitFor();
   assert.equal(await top.locator(".score-badge").innerText(), "21");
   const moduleArea = (name: string) =>
-    page.locator(`.tile.kind-module[title^="shop.${name} ·"]`).evaluate((cell) => cell.clientWidth * cell.clientHeight);
+    page
+      .locator(`.tile.kind-module[title^="shop.${name} ·"]`)
+      .evaluate((cell) => cell.clientWidth * cell.clientHeight);
   assert.ok((await moduleArea("report")) > (await moduleArea("orders")));
   await top.click();
   await page.locator(".insights button").filter({ hasText: "Line 7" }).click();

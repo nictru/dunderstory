@@ -6,9 +6,9 @@ import { build } from "esbuild";
 import { JSDOM } from "jsdom";
 
 import type { HostMessage, MapMessage, Snapshot, TreeNode } from "../../contract/protocol";
-import { indexSnapshot, layout, visibleTree } from "../../src/map/layout";
-import { mount } from "../../src/map/mount";
-import type { MapPort, ViewState } from "../../src/map/mount";
+import { indexSnapshot, layout, visibleTree } from "../../packages/vscode/src/map/layout";
+import { mount } from "../../packages/vscode/src/map/mount";
+import type { MapPort, ViewState } from "../../packages/vscode/src/map/mount";
 
 const shop: Snapshot = JSON.parse(readFileSync(new URL("../../fixtures/snapshot.json", import.meta.url), "utf8"));
 const partial: Snapshot = JSON.parse(
@@ -408,7 +408,7 @@ test("saved view state rehydrates only within its scope and clamps the viewport 
 
 test("the bundled browser entry mounts through the VS Code port and renders source text literally", async (t) => {
   const assets = await build({
-    entryPoints: ["src/map/index.ts"],
+    entryPoints: ["packages/vscode/src/map/index.ts"],
     bundle: true,
     platform: "browser",
     loader: { ".png": "file" },

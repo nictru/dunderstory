@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import os from "node:os";
-import path from "node:path";
 import test from "node:test";
-import { readResponse, runProcess, scanWithPython } from "../../src/host/python";
+import { runProcess } from "../../packages/vscode/src/host/process";
+import { readResponse } from "../../packages/vscode/src/host/python";
 
 function child(
   script: string,
@@ -42,19 +41,9 @@ test("real child rejects invalid JSON, invalid UTF-8, excess output and timeout"
   await assert.rejects(child("setInterval(() => {}, 1000);", { timeout: 150 }), /timed out/);
 });
 
-test("real child is stopped on abort and configured Python failures explain the setting", async () => {
+test("real child is stopped on abort", async () => {
   const controller = new AbortController();
   const scan = child("setInterval(() => {}, 1000);", { signal: controller.signal });
   controller.abort();
   await assert.rejects(scan, /canceled/);
-
-  const nonexistent = path.join(os.tmpdir(), "dunderstory-missing-python", "python");
-  await assert.rejects(
-    scanWithPython(process.cwd(), process.cwd(), nonexistent, new AbortController().signal),
-    /dunderstory\.pythonPath.*Python 3\.11/,
-  );
-  await assert.rejects(
-    scanWithPython(process.cwd(), process.cwd(), "python", new AbortController().signal),
-    /absolute path/,
-  );
 });

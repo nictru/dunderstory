@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { isHostMessage, type HostMessage, type Source } from "../../contract/protocol";
 import fixture from "../../fixtures/snapshot.json";
-import { ExplorerSession, NavigationProblem, type PanelPort, type Root } from "../../src/host/session";
+import {
+  ExplorerSession,
+  NavigationProblem,
+  type PanelPort,
+  type Root,
+  type SessionPort,
+  type Status,
+} from "../../packages/vscode/src/host/session";
 
 const shop = { path: "/project/shop", label: "shop" };
 const admin = { path: "/project/admin", label: "admin" };
@@ -75,7 +82,7 @@ class RecordingPanel implements PanelPort {
 
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-function setup() {
+function setup(overrides: Partial<SessionPort<Root>> = {}) {
   const scans: Array<ReturnType<typeof deferred<unknown>> & { root: Root; signal: AbortSignal }> = [];
   const watchers: Array<{ root: Root; change: () => void; disposed: boolean }> = [];
   const panels: RecordingPanel[] = [];
@@ -125,6 +132,7 @@ function setup() {
     explain(message) {
       explanations.push(message);
     },
+    ...overrides,
   });
   function advance(ms: number): void {
     time += ms;
@@ -428,7 +436,10 @@ test("a superseded pending reveal and unsafe scanner data never reach the map", 
   assert.equal(failure?.type, "failure");
   assert.equal(failure?.stale, true);
   assert.match(failure?.message ?? "", /invalid Dunderstory snapshot/);
-  assert.equal(latestSnapshot(panels[0]).data.nodes.find(({ id }) => id === total)?.source?.path, "orders.py");
+  assert.equal(
+    latestSnapshot(panels[0]).data.nodes.find(({ id }) => id === total)?.source?.path,
+    "orders.py",
+  );
   session.dispose();
 });
 
@@ -445,4 +456,66 @@ test("a queued reveal checks that the document is still saved when the panel bec
     ["reset", "snapshot", "notice"],
   );
   session.dispose();
+});
+
+test("the sidebar shows setup failures and Refresh retries the same folder without opening a map", async () => {
+  let available = false;
+  const attempts: Root[] = [];
+  const states: (Status | undefined)[] = [];
+  const actions: (string | undefined)[] = [];
+  const { session, panels, scans } = setup({
+    async chooseFolder(root) {
+      assert.ok(root);
+      attempts.push(root);
+      if (!available) throw Error("Could not install managed Python");
+      return root;
+    },
+    retain: () => true,
+    state: (_, status) => states.push(status),
+    explain: (_, action) => actions.push(action),
+  });
+  await session.analyzeFolder(shop);
+  assert.deepEqual(actions, ["refresh"]);
+  assert.deepEqual(states.at(-1), {
+    type: "failure",
+    message: "Could not install managed Python",
+    stale: false,
+  });
+  assert.equal(session.root, undefined);
+  available = true;
+  await session.refresh();
+  scans[0].resolve(fixture);
+  await settle();
+  assert.equal(states.at(-1), undefined);
+  assert.equal(session.root, shop);
+  assert.deepEqual(attempts, [shop, shop]);
+  assert.equal(panels.length, 0);
+  session.dispose();
+});
+
+test("superseding a folder, hiding an idle sidebar and disposal stop provisioning quietly", async () => {
+  const pending: AbortSignal[] = [];
+  const { session, explanations, panels } = setup({
+    chooseFolder(_, signal) {
+      pending.push(signal);
+      return new Promise((_, reject) =>
+        signal.addEventListener("abort", () => reject(Error("setup canceled")), { once: true }),
+      );
+    },
+  });
+  const idle = session.analyzeFolder(shop);
+  session.releaseIfIdle();
+  await idle;
+  assert.ok(pending[0].aborted);
+  const first = session.analyzeFolder(shop);
+  const second = session.exploreFolder(admin);
+  await first;
+  assert.ok(pending[1].aborted);
+  session.releaseIfIdle();
+  assert.equal(pending[2].aborted, false);
+  session.dispose();
+  await second;
+  assert.ok(pending[2].aborted);
+  assert.deepEqual(explanations, []);
+  assert.deepEqual(panels, []);
 });

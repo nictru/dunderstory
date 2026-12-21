@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promis
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { relativeFile, sourceFile, sourceLine } from "../../src/host/source";
+import { relativeFile, sourceFile, sourceLine } from "../../packages/vscode/src/host/source";
 
 test("relative paths require a child of the exact root", () => {
   const base = path.resolve("project");
