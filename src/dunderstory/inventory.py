@@ -87,17 +87,24 @@ def _capture(file: Path) -> tuple[bytes, tuple[int, ...]] | None:
         return None
     if info.st_size > MAX_FILE:
         raise OverflowError("Saved file exceeds the 2 MiB file limit.")
-    signature = _signature(info)
     flags = (
         os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     )
     with os.fdopen(os.open(file, flags), "rb") as source:
-        if _signature(os.fstat(source.fileno())) != signature or file.resolve() != file:
+        opened = os.fstat(source.fileno())
+        # On Windows lstat can report creation time as ctime while fstat reports
+        # change time. Compare each timestamp only with later reads of the same kind.
+        if (
+            not os.path.samestat(info, opened)
+            or info.st_size != opened.st_size
+            or info.st_mtime_ns != opened.st_mtime_ns
+            or file.resolve() != file
+        ):
             raise Changed()
         content = source.read(info.st_size + 1)
-        if len(content) != info.st_size or _signature(os.fstat(source.fileno())) != signature:
+        if len(content) != info.st_size or _signature(os.fstat(source.fileno())) != _signature(opened):
             raise Changed()
-    return content, signature
+    return content, _signature(info)
 
 
 @dataclass(frozen=True)

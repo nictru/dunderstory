@@ -1,16 +1,46 @@
 import os
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from dunderstory.inventory import matches
+from dunderstory.inventory import Changed, _capture, matches
 from dunderstory.repository import Repository, git
 
 
 def test_portable_git_discovery(tree):
     assert Path(git(tree.root, "rev-parse", "--show-toplevel").decode().strip()).resolve() == tree.root
     assert Repository.open(tree.root).git_root == tree.root
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_capture_compares_handle_change_times_only_with_each_other(tmp_path, monkeypatch, changed):
+    file = tmp_path.resolve() / "saved.py"
+    file.write_bytes(b"pass\n")
+    path_info = file.lstat()
+    original = os.fstat
+    times = iter((100, 101 if changed else 100))
+
+    def handle_stat(fd):
+        info = original(fd)
+        if not os.path.samestat(info, path_info):
+            return info
+        return SimpleNamespace(
+            st_dev=info.st_dev,
+            st_ino=info.st_ino,
+            st_size=info.st_size,
+            st_mtime_ns=info.st_mtime_ns,
+            st_ctime_ns=next(times),
+        )
+
+    monkeypatch.setattr(os, "fstat", handle_stat)
+    if changed:
+        with pytest.raises(Changed):
+            _capture(file)
+    else:
+        content, _ = _capture(file)
+        assert content == b"pass\n"
 
 
 def test_saved_untracked_staged_ignored_and_capped_scope(tree):

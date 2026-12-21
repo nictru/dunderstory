@@ -3,6 +3,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 import pytest
+from rich.text import Text
 from typer.testing import CliRunner
 
 from dunderstory.cli import app
@@ -27,9 +28,10 @@ def data(*args, code=0):
 
 def test_typer_commands_and_help():
     assert run("--version").strip() == version("dunderstory")
+    help_text = Text.from_ansi(run("-h")).plain
     for command in ("health", "diff", "report", "impact"):
-        assert command in run("-h")
-        assert "--format" in run(command, "--help")
+        assert command in help_text
+        assert "--format" in Text.from_ansi(run(command, "--help")).plain
     for args in [
         ("health", "--format", "xml"),
         ("diff", "--base", "main", "--merge-base", "HEAD"),
