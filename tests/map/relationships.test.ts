@@ -3,6 +3,7 @@ import test from "node:test";
 import { JSDOM } from "jsdom";
 
 import type { Relationship, Snapshot, TreeNode } from "../../contract/protocol";
+import { callDepths } from "../../packages/vscode/src/map/callTree";
 import { networkData } from "../../packages/vscode/src/map/network";
 import { indexSnapshot } from "../../packages/vscode/src/map/layout";
 import { relationships, renderGraph } from "../../packages/vscode/src/map/relationships";
@@ -276,4 +277,128 @@ test("large networks retain the selection and prioritize its links", () => {
   assert.equal(result.arcs.length, 400);
   assert.equal(result.clipped, true);
   assert.equal(result.arcs.filter((arc) => arc.target.id === selected.id).length, 6);
+});
+
+test("call tree expands by call site, stops cycles per path and opens the caller in both directions", (t) => {
+  const dom = new JSDOM("<main></main>");
+  t.after(() => dom.window.close());
+  const panel = dom.window.document.querySelector("main")!;
+  const start = node("repo.a.start", "function", a.id);
+  const next = node("repo.a.next", "function", a.id);
+  const hidden = node("repo.a.hidden", "function", a.id, false);
+  start.source = next.source = { path: "a.py", startLine: 1, endLine: 40 };
+  const graph = relationships(
+    index([packageNode, a, start, next, hidden]),
+    [
+      edge(start.id, next.id, "call", 12),
+      edge(start.id, next.id, "call", 5),
+      edge(next.id, start.id, "call", 30),
+      edge(start.id, start.id, "call", 15),
+      edge(start.id, hidden.id, "call", 6),
+      edge(start.id, a.id, "type", 9),
+    ],
+    true,
+  );
+  const opened: [string, number][] = [];
+  function select(node: TreeNode) {
+    renderGraph(panel, graph, node, select, undefined, (caller, line) => opened.push([caller.id, line]));
+  }
+  const click = (selector: string) => panel.querySelector<HTMLButtonElement>(selector)!.click();
+  select(packageNode);
+  click(".relationship-call-tree");
+  assert.equal(panel.querySelectorAll(".call-name").length, 2);
+  select(start);
+  assert.deepEqual(
+    [...panel.querySelectorAll(".call-line")].map((el) => el.textContent),
+    ["L5", "L12", "L15"],
+  );
+  const toggles = panel.querySelectorAll<HTMLButtonElement>(".call-expand");
+  assert.equal(toggles.length, 2);
+  for (const toggle of toggles) toggle.click();
+  assert.equal(panel.querySelectorAll(".call-recursion").length, 3);
+  assert.equal(panel.querySelectorAll(".call-expand").length, 2);
+  click(".call-tree ul .call-line");
+  toggles[0].click();
+  assert.equal(panel.querySelector(".call-tree ul")!.hasAttribute("hidden"), true);
+  click(".call-controls button:last-child");
+  assert.equal(panel.querySelectorAll(".call-expand[aria-expanded=true]").length, 0);
+  click(".call-controls button:nth-child(2)");
+  click(".call-line");
+  assert.deepEqual(opened, [
+    [next.id, 30],
+    [next.id, 30],
+  ]);
+  click(".call-name");
+  assert.equal(panel.querySelector("h2")?.textContent, next.qualifiedName);
+  assert.equal(panel.querySelector(".call-line")?.textContent, "L5");
+});
+
+test("call tree pages wide branches and disables unavailable source navigation", (t) => {
+  const dom = new JSDOM("<main></main>");
+  t.after(() => dom.window.close());
+  const panel = dom.window.document.querySelector("main")!;
+  const graph = relationships(
+    index([packageNode, a, b]),
+    Array.from({ length: 30 }, (_, i) => edge(a.id, b.id, "call", i + 1)),
+    false,
+  );
+  renderGraph(panel, graph, a, () => {});
+  panel.querySelector<HTMLButtonElement>(".relationship-call-tree")!.click();
+  assert.equal(panel.querySelectorAll(".call-line:disabled").length, 25);
+  panel.querySelector<HTMLButtonElement>(".call-tree .relationship-more")!.click();
+  assert.equal(panel.querySelectorAll(".call-line").length, 30);
+});
+
+test("call depth counts the longest path, flags reachable cycles and handles long chains", () => {
+  const depth = callDepths([
+    edge("start", "leaf", "call"),
+    edge("start", "via", "call"),
+    edge("start", "via", "call", 2),
+    edge("via", "leaf", "call"),
+    edge("leaf", "loop", "type"),
+    edge("loop", "loop", "call"),
+    edge("entry", "a", "call"),
+    edge("entry", "leaf", "call"),
+    edge("a", "b", "call"),
+    edge("b", "a", "call"),
+    ...Array.from({ length: 10000 }, (_, i) => edge(String(i), String(i + 1), "call")),
+  ]);
+  assert.equal(depth("start"), 3);
+  assert.equal(depth("leaf"), 1);
+  assert.equal(depth("entry"), Infinity);
+  assert.equal(depth("loop"), Infinity);
+  assert.equal(depth("0"), 10001);
+});
+
+test("module call depths include leaves, honor visibility and only appear for outgoing paths", (t) => {
+  const dom = new JSDOM("<main></main>");
+  t.after(() => dom.window.close());
+  const panel = dom.window.document.querySelector("main")!;
+  const leaf = node("repo.a.alpha", "function", a.id);
+  const start = node("repo.a.start", "function", a.id);
+  const hidden = node("repo.a.hidden", "function", a.id, false);
+  const loop = node("repo.a.loop", "function", a.id);
+  const graph = relationships(
+    index([packageNode, a, start, leaf, hidden, loop]),
+    [
+      edge(start.id, leaf.id, "call"),
+      edge(leaf.id, hidden.id, "call"),
+      edge(loop.id, loop.id, "call"),
+      edge(a.id, start.id, "call"),
+    ],
+    true,
+  );
+  function select(node: TreeNode) {
+    renderGraph(panel, graph, node, select);
+  }
+  select(a);
+  panel.querySelector<HTMLButtonElement>(".relationship-call-tree")!.click();
+  assert.deepEqual(
+    [...panel.querySelectorAll(".call-entry")].map((el) => el.textContent),
+    ["repo.a.loop↻ Recursion", "repo.a.start2 frames", "repo.a.alpha1 frame"],
+  );
+  select(start);
+  assert.equal(panel.querySelector(".call-title .call-depth")?.textContent, "2 frames");
+  panel.querySelector<HTMLButtonElement>(".call-controls button:nth-child(2)")!.click();
+  assert.equal(panel.querySelector(".call-depth"), null);
 });

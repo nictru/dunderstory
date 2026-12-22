@@ -125,6 +125,16 @@ test("real scanner and session drive the bundled webview without a desktop windo
   assert.deepEqual(opened, { path: "orders.py", startLine: 14, endLine: 14 });
   await page.locator(".relationship-outgoing button").filter({ hasText: "discount" }).click();
   await page.locator(".relationship-incoming button").filter({ hasText: "total" }).click();
+  const callTree = page.locator(".relationship-call-tree");
+  await callTree.click();
+  assert.equal(await page.locator(".call-title .call-depth").innerText(), "2 frames");
+  assert.equal(await page.locator(".call-row .call-depth").innerText(), "1 frame");
+  await page.locator(".call-line").first().click();
+  assert.deepEqual(opened, { path: "orders.py", startLine: 14, endLine: 14 });
+  await page.locator(".call-name").filter({ hasText: "discount" }).click();
+  await page.locator(".call-controls button").filter({ hasText: "Called by" }).click();
+  await page.locator(".call-name").filter({ hasText: "Order.total" }).click();
+  await callTree.click();
   await page.locator(".relationship-diagram").click();
   const network = page.locator("svg.network");
   await network.waitFor();

@@ -1,4 +1,5 @@
 import type { Relationship, TreeNode } from "../../../../contract/protocol";
+import { drawCallTree, type CallDirection } from "./callTree";
 import { drawNetwork, type NetworkState } from "./network";
 import type { NodeIndex } from "./layout";
 
@@ -195,6 +196,7 @@ export function relationships(index: NodeIndex, edges: Relationship[], publicOnl
     nodes,
     children,
     resolved,
+    visible: (id: string) => !publicOnly || publicIds.has(id),
     cycles: importCycles(imports),
     references(id: string, filter: Filter = "all"): Relationship[] {
       return [...(references.get(id) ?? [])].filter((edge) => filter === "all" || edge.kind === filter);
@@ -217,11 +219,18 @@ export function relationships(index: NodeIndex, edges: Relationship[], publicOnl
 
 type Graph = ReturnType<typeof relationships>;
 
-type View = { root: string; kind: Filter; rootDetail?: boolean; network?: NetworkState };
+type View = {
+  root: string;
+  kind: Filter;
+  rootDetail?: boolean;
+  calls?: CallDirection;
+  network?: NetworkState;
+};
 const views = new WeakMap<HTMLElement, View>();
 
 export function graphFilter(container: HTMLElement): Filter {
-  return views.get(container)?.kind ?? "all";
+  const view = views.get(container);
+  return view?.calls ? "call" : (view?.kind ?? "all");
 }
 
 export function renderGraph(
@@ -230,6 +239,7 @@ export function renderGraph(
   selected: TreeNode,
   select: (node: TreeNode) => void,
   filterChanged?: () => void,
+  open?: (node: TreeNode, line: number) => void,
 ): void {
   const doc = container.ownerDocument;
   const restoreFocus = container.contains(doc.activeElement);
@@ -344,8 +354,18 @@ export function renderGraph(
       container.scrollTop = 0;
     }
   });
+  const callTree = button("Call tree", "relationship-filter relationship-call-tree");
+  callTree.onclick = () => {
+    state.calls = state.calls ? undefined : "Calls";
+    state.network = undefined;
+    draw();
+    filterChanged?.();
+    container.scrollTop = 0;
+  };
   const diagram = button("Diagram", "relationship-filter relationship-diagram");
   diagram.addEventListener("click", () => {
+    const leavingCalls = !!state.calls;
+    state.calls = undefined;
     state.network = state.network
       ? undefined
       : {
@@ -359,9 +379,10 @@ export function renderGraph(
           depth: 0,
         };
     draw();
+    if (leavingCalls) filterChanged?.();
     container.scrollTop = 0;
   });
-  toolbar.append(filterBar, diagram, mode);
+  toolbar.append(filterBar, callTree, diagram, mode);
 
   function showMore(key: keyof typeof limit, total: number, name: string) {
     const remaining = total - limit[key];
@@ -627,7 +648,24 @@ export function renderGraph(
       onRoot && overview ? (selected.kind === "package" ? "Package links" : "Module links") : "Overview";
     mode.title = onRoot && overview ? "Show direct links for the root" : "Show the repository overview";
     diagram.setAttribute("aria-pressed", String(!!state.network));
-    if (state.network) {
+    callTree.setAttribute("aria-pressed", String(!!state.calls));
+    filterBar.hidden = !!state.calls;
+    if (state.calls) {
+      mode.hidden = true;
+      drawCallTree(
+        body,
+        graph,
+        selected,
+        state.calls,
+        (direction) => {
+          state.calls = direction;
+          draw();
+          body.querySelector<HTMLButtonElement>('.call-controls [aria-pressed="true"]')?.focus();
+        },
+        select,
+        open,
+      );
+    } else if (state.network) {
       mode.hidden = true;
       drawNetwork(body, graph, selected, state.kind, state.network, select, draw);
     } else if (overview) drawOverview();
@@ -636,7 +674,9 @@ export function renderGraph(
       make(
         "p",
         "relationship-source-note",
-        "Static relationships from saved Python files. Dynamic references may be missing.",
+        state.calls
+          ? "Possible calls from saved Python files. Branches can be incomplete and do not show runtime execution order."
+          : "Static relationships from saved Python files. Dynamic references may be missing.",
       ),
     );
   }

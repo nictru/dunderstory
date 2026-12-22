@@ -87,6 +87,12 @@ The diagram shows up to 100 connected nodes and 400 directed links, prioritizing
 
 ### Follow a call
 
+Choose **Relationships → Call tree** and select a function or method using search or the list of definitions. Expand **▸** to follow calls, or switch to **Called by** to trace callers. Select a name to start a new tree there. Each line number opens the call site in the caller’s file. A **↻ Recursive** marker ends a branch that returns to an earlier definition on that path.
+
+In **Calls**, select a module to compare functions by depth. The badge counts the longest resolved internal call path starting at that definition, including its own frame. For example, `a → b → c` gives `a` three frames and `c` one. **↻ Recursion** means a reachable cycle prevents a finite static bound. **Public only** excludes private calls from the calculation.
+
+The tree uses static analysis without running your project. It shows possible calls in source order, including alternative branches. Dynamic calls and calls through unresolved return types may be missing.
+
 With `_read_parameters` selected, choose **Relationships → Calls**. Two functions call it on the left. It calls four targets on the right, including `_read_block_items`. Click a neighbor to follow it, or choose **L225** under **Source references** to open that call in the editor.
 
 ![The Calls graph centers on _read_parameters, with two callers on the left, four targets on the right and clickable source lines in the inspector.](https://raw.githubusercontent.com/nictru/dunderstory/main/docs/screenshots/relationships.png)

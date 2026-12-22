@@ -652,6 +652,7 @@ export function mount(element: HTMLElement, port: MapPort): { dispose(): void } 
         index!.nodes.get(state.selectedId!)!,
         (node) => target(node),
         renderInspector,
+        canOpenSource() ? (node, line) => openSource(node, undefined, line) : undefined,
       );
     } else {
       diagram.replaceChildren();

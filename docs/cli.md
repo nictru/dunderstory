@@ -26,7 +26,7 @@ The first command flags `_tiny` on line 17 as a review candidate. The second sho
 To use a local build in another checkout, run `uv build --wheel` here. Then run the following from the project you want to review, replacing the wheel path with its absolute path.
 
 ```sh
-uvx --from /path/to/dunderstory-0.5.0-py3-none-any.whl dunderstory health
+uvx --from /path/to/dunderstory-0.6.0-py3-none-any.whl dunderstory health
 ```
 
 Use `uvx dunderstory health` to try it, `uv tool install dunderstory` or `pipx install dunderstory` for a standalone command, or `python -m pip install dunderstory` inside a dedicated virtual environment. The installed command is also accessible as `python -m dunderstory` in that environment. Use `dunderstory --version` to check the version and `dunderstory COMMAND --help` to list options.
@@ -92,7 +92,7 @@ An incomplete check takes precedence over a violation. Look at the evidence gaps
 A CI job with uv, CPython and a local `origin/main` can check new debt and preserve a machine-readable report.
 
 ```sh
-uvx dunderstory@0.5.0 diff --merge-base origin/main --fail-on high --format json > dunderstory.json
+uvx dunderstory@0.6.0 diff --merge-base origin/main --fail-on high --format json > dunderstory.json
 ```
 
 Ensure the checkout contains enough history to calculate the common ancestor. In GitHub Actions, `fetch-depth: 0` on the checkout step is a simple choice. To check the entire codebase, use `health --fail-on high` instead.

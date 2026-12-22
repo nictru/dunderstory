@@ -3,7 +3,7 @@
   "displayName": "Dunderstory — Python Code Explorer",
   "icon": "dist/icon.png",
   "description": "Explore Python repositories, trace dependencies, compare Git revisions and review quality findings by file.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": "NicoTrummer",
   "repository": {
     "type": "git",
