@@ -1,7 +1,7 @@
 {
   "name": "dunderstory-workspace",
   "private": true,
-  "version": "0.4.1",
+  "version": "0.5.0",
   "workspaces": [
     "packages/vscode"
   ],
@@ -31,6 +31,7 @@
     "lint:python": "uv run --locked ruff check src/dunderstory tests/core tests/scanner tests/contract tests/packaging packages/vscode/bootstrap.py scripts && uv run --locked ruff format --check src/dunderstory tests/core tests/scanner tests/contract tests/packaging packages/vscode/bootstrap.py scripts"
   },
   "devDependencies": {
+    "@types/d3-force": "^3.0.10",
     "@types/d3-hierarchy": "^3.1.7",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^22.20.8",
@@ -38,6 +39,7 @@
     "@vscode/test-electron": "^4.0.0",
     "@vscode/vsce": "^4.1.1",
     "ajv": "^8.20.0",
+    "d3-force": "^3.0.1",
     "d3-hierarchy": "^3.1.3",
     "esbuild": "^0.28.2",
     "fflate": "^0.8.4",

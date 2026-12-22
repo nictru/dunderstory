@@ -3,6 +3,7 @@ import test from "node:test";
 import { JSDOM } from "jsdom";
 
 import type { Relationship, Snapshot, TreeNode } from "../../contract/protocol";
+import { networkData } from "../../packages/vscode/src/map/network";
 import { indexSnapshot } from "../../packages/vscode/src/map/layout";
 import { relationships, renderGraph } from "../../packages/vscode/src/map/relationships";
 
@@ -216,4 +217,63 @@ test("filtering preserves button focus and follows dependency nodes with the sam
     b.id,
   );
   assert.equal(document.activeElement?.getAttribute("data-relationship-focus"), "");
+});
+
+test("diagram follows filtered links across hops and switches aggregation level", (t) => {
+  const dom = new JSDOM("<main></main>");
+  t.after(() => dom.window.close());
+  const panel = dom.window.document.querySelector("main")!;
+  const first = node("repo.a.first", "function", a.id);
+  const next = node("repo.a.next", "function", a.id);
+  const last = node("repo.b.last", "function", b.id);
+  const hidden = node("repo.b.hidden", "function", b.id, false);
+  const graph = relationships(
+    index([packageNode, a, b, first, next, last, hidden]),
+    [
+      edge(first.id, next.id, "call"),
+      edge(next.id, last.id, "call"),
+      edge(next.id, last.id, "call", 2),
+      edge(last.id, first.id, "type"),
+      edge(first.id, hidden.id, "call"),
+    ],
+    true,
+  );
+  function open(node: TreeNode) {
+    renderGraph(panel, graph, node, open);
+  }
+  open(first);
+  const click = (selector: string) => panel.querySelector<HTMLButtonElement>(selector)!.click();
+  click(".relationship-diagram");
+  const nodes = () => panel.querySelectorAll(".network-node").length;
+  const links = () => panel.querySelectorAll(".network-edge").length;
+  assert.equal(nodes(), 3);
+  assert.equal(links(), 3);
+  click("[data-relationship-kind=call]");
+  assert.equal(links(), 2);
+  click('[aria-label="1 hop"]');
+  assert.equal(nodes(), 2);
+  click('[aria-label="2 hops"]');
+  assert.equal(nodes(), 3);
+  click('[aria-label="Modules"]');
+  assert.equal(nodes(), 2);
+  assert.equal(links(), 1);
+  assert.match(panel.querySelector(".network-edge title")!.textContent!, /repo.a → repo.b · call \(2\)/);
+  click("[data-relationship-kind=inherit]");
+  assert.equal(nodes(), 0);
+  assert.match(panel.textContent!, /No matching module links/);
+});
+
+test("large networks retain the selection and prioritize its links", () => {
+  const modules = Array.from({ length: 120 }, (_, i) => node("repo.m" + i, "module", packageNode.id));
+  const selected = modules.at(-1)!;
+  const edges = modules.flatMap((source, i) =>
+    modules.slice(i + 1, i + 7).map((target) => edge(source.id, target.id, "import")),
+  );
+  const graph = relationships(index([packageNode, ...modules]), edges, false);
+  const result = networkData(graph, selected, "all", { modules: true, depth: 0 });
+  assert.equal(result.total, 120);
+  assert.equal(result.points.length, 100);
+  assert.equal(result.arcs.length, 400);
+  assert.equal(result.clipped, true);
+  assert.equal(result.arcs.filter((arc) => arc.target.id === selected.id).length, 6);
 });

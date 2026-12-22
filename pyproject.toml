@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "dunderstory"
-version = "0.4.1"
+version = "0.5.0"
 description = "Static Python code health, dependency analysis and Git change reviews for the terminal and VS Code"
 readme = "README.md"
 requires-python = ">=3.11,<3.16"

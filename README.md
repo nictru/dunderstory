@@ -79,6 +79,12 @@ The inspector formats Markdown, double-backtick literals, common Sphinx fields a
 
 The screenshots follow one example in Griffe. The `google` module under `_internal/docstrings` has 23 members. To find one without zooming, search for `google._read_parameters`. Private definitions are visible by default. **Public only** hides them and updates the graph and complexity counts.
 
+### Explore connections
+
+Choose **Relationships → Diagram** for a project-wide network. **Modules** groups references between files and packages. **Definitions** shows individual connections, including calls within a file. Arrows point from a definition to its dependency. Larger nodes have more neighbors, and thicker arrows represent more references. Hover or focus a node to highlight its links. Select it to update the inspector, then choose **1 hop** or **2 hops** to follow nearby connections in either direction. Drag a node or its label to rearrange the current diagram. Drag the background to pan and scroll to zoom. **Fit** frames your arrangement. **Reset layout** restores the automatic layout. Changing the filter, scope or visible node set starts a new layout. Toggle **Diagram** again to return to the detailed lists.
+
+The diagram shows up to 100 connected nodes and 400 directed links, prioritizing the selection, its neighbors and highly connected nodes. Use search or the relationship filters to explore other areas.
+
 ### Follow a call
 
 With `_read_parameters` selected, choose **Relationships → Calls**. Two functions call it on the left. It calls four targets on the right, including `_read_block_items`. Click a neighbor to follow it, or choose **L225** under **Source references** to open that call in the editor.

@@ -1,4 +1,5 @@
 import type { Relationship, TreeNode } from "../../../../contract/protocol";
+import { drawNetwork, type NetworkState } from "./network";
 import type { NodeIndex } from "./layout";
 
 type Kind = Relationship["kind"];
@@ -115,6 +116,7 @@ export function relationships(index: NodeIndex, edges: Relationship[], publicOnl
   const incoming: LinkIndex = new Map();
   const outgoing: LinkIndex = new Map();
   const imports = new Map<string, Set<string>>();
+  const resolved: Relationship[] = [];
   const seen = new Set<string>();
   const references = new Map<string, Set<Relationship>>();
 
@@ -143,6 +145,7 @@ export function relationships(index: NodeIndex, edges: Relationship[], publicOnl
     const key = JSON.stringify([source, target, kind, edge.line]);
     if (seen.has(key)) continue;
     seen.add(key);
+    resolved.push(edge);
 
     const sourceClass = classes.get(source);
     const targetClass = classes.get(target);
@@ -191,6 +194,7 @@ export function relationships(index: NodeIndex, edges: Relationship[], publicOnl
     root,
     nodes,
     children,
+    resolved,
     cycles: importCycles(imports),
     references(id: string, filter: Filter = "all"): Relationship[] {
       return [...(references.get(id) ?? [])].filter((edge) => filter === "all" || edge.kind === filter);
@@ -213,7 +217,7 @@ export function relationships(index: NodeIndex, edges: Relationship[], publicOnl
 
 type Graph = ReturnType<typeof relationships>;
 
-type View = { root: string; kind: Filter; rootDetail?: boolean };
+type View = { root: string; kind: Filter; rootDetail?: boolean; network?: NetworkState };
 const views = new WeakMap<HTMLElement, View>();
 
 export function graphFilter(container: HTMLElement): Filter {
@@ -340,7 +344,24 @@ export function renderGraph(
       container.scrollTop = 0;
     }
   });
-  toolbar.append(filterBar, mode);
+  const diagram = button("Diagram", "relationship-filter relationship-diagram");
+  diagram.addEventListener("click", () => {
+    state.network = state.network
+      ? undefined
+      : {
+          modules: isOverview()
+            ? graph.resolved.some(
+                (edge) =>
+                  (state.kind === "all" || edge.kind === state.kind) &&
+                  graph.module(edge.source) !== graph.module(edge.target),
+              )
+            : isModule(selected) && hasLinks,
+          depth: 0,
+        };
+    draw();
+    container.scrollTop = 0;
+  });
+  toolbar.append(filterBar, diagram, mode);
 
   function showMore(key: keyof typeof limit, total: number, name: string) {
     const remaining = total - limit[key];
@@ -605,7 +626,11 @@ export function renderGraph(
     mode.textContent =
       onRoot && overview ? (selected.kind === "package" ? "Package links" : "Module links") : "Overview";
     mode.title = onRoot && overview ? "Show direct links for the root" : "Show the repository overview";
-    if (overview) drawOverview();
+    diagram.setAttribute("aria-pressed", String(!!state.network));
+    if (state.network) {
+      mode.hidden = true;
+      drawNetwork(body, graph, selected, state.kind, state.network, select, draw);
+    } else if (overview) drawOverview();
     else drawTopology();
     body.append(
       make(
